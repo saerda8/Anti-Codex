@@ -295,6 +295,7 @@ $requiredSourceFiles = @(
     "scripts\start-anticodex-task.mjs",
     "scripts\start-anticodex-update-task.mjs",
     "scripts\start-anticodex-fixed-route.mjs",
+    "scripts\apply-anticodex-window-icon.ps1",
     "scripts\anticodex-manager-service.mjs",
     "scripts\anticodex-antigravity-accounts.mjs",
     "scripts\anticodex-antigravity-accounts-driver.mjs",
