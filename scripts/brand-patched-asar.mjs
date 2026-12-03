@@ -34,6 +34,7 @@ import {
   selectCrashRecoveryBundleCandidate,
 } from "./brand-patch-compat.mjs";
 import { patchCompiledProfileDropdownSettings } from "./brand-profile-dropdown.mjs";
+import { ASAR_PREFIX_SIZE, readAsarHeader } from "./verify-anticodex-asar-integrity.mjs";
 
 const argv = process.argv.slice(2);
 const profileIndex = argv.indexOf("--profile");
@@ -74,11 +75,6 @@ function readFileFromAsar(fd, entry, dataOffset) {
   const buf = Buffer.alloc(size);
   fs.readSync(fd, buf, 0, size, offset);
   return { buf, offset };
-}
-
-function alignedAsarDataOffset(headerStringSize) {
-  const prefixSize = 16;
-  return prefixSize + headerStringSize + ((4 - ((prefixSize + headerStringSize) % 4)) % 4);
 }
 
 function replacePadded(text, search, replacement) {
@@ -1138,47 +1134,65 @@ function findRetryStreamErrorVisibilityPatch(fd, header, dataOffset) {
 }
 
 
-const fd = fs.openSync(asarPath, "r+");
-const sizeBuf = Buffer.alloc(16);
-fs.readSync(fd, sizeBuf, 0, 16, 0);
-const headerStringSize = sizeBuf.readUInt32LE(12);
-const headerBuf = Buffer.alloc(headerStringSize);
-fs.readSync(fd, headerBuf, 0, headerStringSize, 16);
-const oldHeaderHash = crypto.createHash("sha256").update(headerBuf).digest("hex");
-const header = JSON.parse(headerBuf.toString("utf8"));
-const dataOffset = alignedAsarDataOffset(headerStringSize);
+function openArchive(file) {
+  const fd = fs.openSync(file, "r+");
+  return { fd, ...readAsarHeader(fd) };
+}
+
+function finishArchive({ fd, header, headerStringSize }) {
+  let text = JSON.stringify(header);
+  const bytes = Buffer.byteLength(text, "utf8");
+  if (bytes > headerStringSize) {
+    throw new Error(`ASAR header grew too large: ${bytes} > ${headerStringSize}`);
+  }
+  text += " ".repeat(headerStringSize - bytes);
+  const buffer = Buffer.from(text, "utf8");
+  fs.writeSync(fd, buffer, 0, buffer.length, ASAR_PREFIX_SIZE);
+  fs.closeSync(fd);
+  return crypto.createHash("sha256").update(buffer).digest("hex");
+}
+
+const appArchive = openArchive(asarPath);
+const { fd, header, dataOffset, headerSha256: oldHeaderHash } = appArchive;
+const webviewPath = path.join(path.dirname(asarPath), "webview.asar");
+const splitWebview = path.basename(asarPath) === "app.asar" && fs.existsSync(webviewPath);
+const webviewArchive = splitWebview ? openArchive(webviewPath) : appArchive;
+const { fd: viewFd, header: viewHeader, dataOffset: viewDataOffset } = webviewArchive;
+if (splitWebview && (header.files.webview || !viewHeader.files.webview)) {
+  throw new Error("Unexpected layout for the split webview archive");
+}
 
 const patchSpecs = [
   ["package-json", () => ["package.json", patchPackageJson]],
-  ["webview-html-title", () => findWebviewHtmlTitlePatch(fd, header, dataOffset)],
+  ["webview-html-title", () => findWebviewHtmlTitlePatch(viewFd, viewHeader, viewDataOffset)],
   ["app-name", () => findBootstrapAppNamePatch(fd, header, dataOffset)],
   ["app-user-model-id", () => findBootstrapAppUserModelIdPatch(fd, header, dataOffset)],
   ["session-title", () => findMainSessionPatch(fd, header, dataOffset)],
-  ["model-switch-warning", () => findModelSwitchWarningPatch(fd, header, dataOffset)],
-  ["model-upgrade-banner", () => findModelUpgradeBannerPatch(fd, header, dataOffset)],
+  ["model-switch-warning", () => findModelSwitchWarningPatch(viewFd, viewHeader, viewDataOffset)],
+  ["model-upgrade-banner", () => findModelUpgradeBannerPatch(viewFd, viewHeader, viewDataOffset)],
   ["windows-close", () => findWindowsClosePatch(fd, header, dataOffset)],
   ["locale-info", () => findLocaleInfoPatch(fd, header, dataOffset)],
   ["startup-mcp-config-reload", () => findStartupMcpConfigReloadPatch(fd, header, dataOffset)],
   ["app-server-managed-session-flags", () => findAppServerManagedSessionFlagsPatch(fd, header, dataOffset)],
   ["config-write", () => findConfigWriteHandlerPatch(fd, header, dataOffset)],
-  ["default-locale", () => findDefaultLocalePatch(fd, header, dataOffset)],
-  ["enable-i18n", () => findEnableI18nPatch(fd, header, dataOffset)],
-  ["i18n-loading-gate", () => findI18nLoadingGatePatch(fd, header, dataOffset)],
-  ["auth-requirement", () => findAuthRequirementPatch(fd, header, dataOffset)],
-  ["onboarding-gate", () => findOnboardingGatePatch(fd, header, dataOffset)],
-  ["app-route-gate", () => findAppRouteGatePatch(fd, header, dataOffset)],
-  ["appearance-settings", () => findAppearanceSettingsPatch(fd, header, dataOffset)],
-  ["profile-dropdown-settings", () => findProfileDropdownSettingsPatch(fd, header, dataOffset)],
-  ["settings-external-links", () => findSettingsExternalLinksPatch(fd, header, dataOffset)],
-  ["crash-recovery-page", () => findCrashRecoveryPagePatch(fd, header, dataOffset)],
+  ["default-locale", () => findDefaultLocalePatch(viewFd, viewHeader, viewDataOffset)],
+  ["enable-i18n", () => findEnableI18nPatch(viewFd, viewHeader, viewDataOffset)],
+  ["i18n-loading-gate", () => findI18nLoadingGatePatch(viewFd, viewHeader, viewDataOffset)],
+  ["auth-requirement", () => findAuthRequirementPatch(viewFd, viewHeader, viewDataOffset)],
+  ["onboarding-gate", () => findOnboardingGatePatch(viewFd, viewHeader, viewDataOffset)],
+  ["app-route-gate", () => findAppRouteGatePatch(viewFd, viewHeader, viewDataOffset)],
+  ["appearance-settings", () => findAppearanceSettingsPatch(viewFd, viewHeader, viewDataOffset)],
+  ["profile-dropdown-settings", () => findProfileDropdownSettingsPatch(viewFd, viewHeader, viewDataOffset)],
+  ["settings-external-links", () => findSettingsExternalLinksPatch(viewFd, viewHeader, viewDataOffset)],
+  ["crash-recovery-page", () => findCrashRecoveryPagePatch(viewFd, viewHeader, viewDataOffset)],
   ["browser-window-icon", () => findBrowserWindowIconPatch(fd, header, dataOffset)],
   ["windows-tray-icon", () => findWindowsTrayIconPatch(fd, header, dataOffset)],
   ["computer-use-legacy-notify-opt-out", () => findComputerUseLegacyNotifyOptOutPatch(fd, header, dataOffset)],
-  ["local-model-availability", () => findLocalModelAvailabilityPatch(fd, header, dataOffset)],
-  ["local-plugin-catalog", () => findLocalPluginCatalogPatch(fd, header, dataOffset)],
+  ["local-model-availability", () => findLocalModelAvailabilityPatch(viewFd, viewHeader, viewDataOffset)],
+  ["local-plugin-catalog", () => findLocalPluginCatalogPatch(viewFd, viewHeader, viewDataOffset)],
   ["electron-local-plugin-catalog", () => findElectronLocalPluginCatalogPatch(fd, header, dataOffset)],
-  ["webview-local-plugin-catalog", () => findWebviewLocalPluginCatalogPatch(fd, header, dataOffset)],
-  ["retry-stream-error-visibility", () => findRetryStreamErrorVisibilityPatch(fd, header, dataOffset)],
+  ["webview-local-plugin-catalog", () => findWebviewLocalPluginCatalogPatch(viewFd, viewHeader, viewDataOffset)],
+  ["retry-stream-error-visibility", () => findRetryStreamErrorVisibilityPatch(viewFd, viewHeader, viewDataOffset)],
 ];
 
 const written = [];
@@ -1215,15 +1229,16 @@ for (const [name, findPatch] of selectedPatchSpecs) {
     const found = findPatch();
     const patchTargets = Array.isArray(found[0]) ? found : [found];
     for (const [rel, patch] of patchTargets) {
-      const entry = walkToEntry(header, rel);
-      const { buf, offset } = readFileFromAsar(fd, entry, dataOffset);
+      const archive = rel.startsWith("webview/") ? webviewArchive : appArchive;
+      const entry = walkToEntry(archive.header, rel);
+      const { buf, offset } = readFileFromAsar(archive.fd, entry, archive.dataOffset);
       const before = buf.toString("utf8");
       const after = repairSplitSignalIdentifier(patch(before));
       const afterBuf = Buffer.from(after, "utf8");
       if (afterBuf.length !== buf.length) {
         throw new Error(`${rel} size changed: ${afterBuf.length} !== ${buf.length}`);
       }
-      fs.writeSync(fd, afterBuf, 0, afterBuf.length, offset);
+      fs.writeSync(archive.fd, afterBuf, 0, afterBuf.length, offset);
       if (entry.integrity) {
         const integrity = buildAsarIntegrity(afterBuf, entry.integrity.blockSize);
         entry.integrity.hash = integrity.hash;
@@ -1236,16 +1251,11 @@ for (const [name, findPatch] of selectedPatchSpecs) {
   }
 }
 
-let nextHeaderText = JSON.stringify(header);
-if (Buffer.byteLength(nextHeaderText, "utf8") > headerStringSize) {
-  throw new Error(`ASAR header grew too large: ${Buffer.byteLength(nextHeaderText, "utf8")} > ${headerStringSize}`);
-}
-nextHeaderText += " ".repeat(headerStringSize - Buffer.byteLength(nextHeaderText, "utf8"));
-const nextHeaderBuf = Buffer.from(nextHeaderText, "utf8");
-fs.writeSync(fd, nextHeaderBuf, 0, nextHeaderBuf.length, 16);
-fs.closeSync(fd);
-
-const newHeaderHash = crypto.createHash("sha256").update(nextHeaderBuf).digest("hex");
+const newHeaderHash = finishArchive(appArchive);
+const webview = splitWebview ? {
+  oldHeaderHash: webviewArchive.headerSha256,
+  newHeaderHash: finishArchive(webviewArchive),
+} : undefined;
 
 const criticalSkipped = skipped.filter((item) => activeCriticalPatchNames.has(item.name));
 console.log(JSON.stringify({
@@ -1258,6 +1268,7 @@ console.log(JSON.stringify({
   criticalSkipped,
   oldHeaderHash,
   newHeaderHash,
+  webview,
 }, null, 2));
 if (criticalSkipped.length > 0) {
   process.exitCode = 1;

@@ -24,7 +24,13 @@ function buildAsar(files) {
   let offset = 0;
   for (const file of files) {
     const content = Buffer.from(file.content);
-    headerFiles[file.path] = {
+    const parts = file.path.split("/");
+    const name = parts.pop();
+    let directory = headerFiles;
+    for (const part of parts) {
+      directory = (directory[part] ??= { files: {} }).files;
+    }
+    directory[name] = {
       size: file.size ?? content.length,
       offset: file.offset ?? offset,
       ...(file.integrity ? { integrity: file.integrity } : {}),
@@ -71,6 +77,33 @@ const multiBlockIntegrity = {
   blockSize: 8,
   ...buildAsarIntegrity(multiBlockPayload, 8),
 };
+
+test("patches and verifies the renderer in a separate webview archive", () => {
+  const { dir, asarPath } = writeAsarFixture([
+    { path: "package.json", content: '{"productName": "Codex", "name": "fixture", "version": "1", "main": "a", "license": "MIT", "description": "test"}' },
+  ]);
+  try {
+    const webviewPath = join(dir, "webview.asar");
+    const html = Buffer.from("<head>      <title>Codex</title></head>");
+    writeFileSync(webviewPath, buildAsar([
+      { path: "webview/index.html", content: html, integrity: {
+        algorithm: "SHA256", blockSize: 16, ...buildAsarIntegrity(html, 16),
+      } },
+    ]));
+    const patcher = resolve(root, "scripts", "brand-patched-asar.mjs");
+    const patch = spawnSync(process.execPath, [patcher, asarPath], {
+      encoding: "utf8", timeout: 30_000, windowsHide: true,
+    });
+    const result = JSON.parse(patch.stdout);
+    assert.ok(result.written.some(({ name }) => name === "package-json"));
+    assert.ok(result.written.some(({ name }) => name === "webview-html-title"));
+    assert.notEqual(result.webview.oldHeaderHash, result.webview.newHeaderHash);
+    assert.match(readFileSync(webviewPath, "utf8"), /<title>Anti-Codex<\/title>/);
+    assert.equal(verifyAsarFile(webviewPath).ok, true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test("passes a multi-block ASAR whose integrity matches its payload", () => {
   const { dir, asarPath } = writeAsarFixture([

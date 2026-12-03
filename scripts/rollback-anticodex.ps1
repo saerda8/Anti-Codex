@@ -412,6 +412,10 @@ function Test-AntiCodexAsarPatches {
     )
 
     $text = [System.Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($Path))
+    $webviewAsarPath = Join-Path (Split-Path -Parent $Path) "webview.asar"
+    if (Test-Path -LiteralPath $webviewAsarPath -PathType Leaf) {
+        $text += "`n" + [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($webviewAsarPath))
+    }
     $requiredMarkers = @(
         "Anti-Codex",
         'icon:`icon.ico`',
@@ -792,6 +796,16 @@ function Test-AntiCodexHost {
         trayIcon = (Join-Path $hostRootFull "resources\codex-tray.ico")
         appRootIcon = (Join-Path $hostRootFull "icon.ico")
     }
+    $integrityProperty = $manifest.PSObject.Properties["asarIntegrity"]
+    $integrity = if ($integrityProperty) { $integrityProperty.Value } else { $null }
+    $webviewIntegrityProperty = if ($integrity) { $integrity.PSObject.Properties["webview"] } else { $null }
+    $webviewAsarPath = Join-Path $hostRootFull "resources\webview.asar"
+    $hasWebview = Test-Path -LiteralPath $webviewAsarPath -PathType Leaf
+    if ($hasWebview -ne [bool]$webviewIntegrityProperty -or
+        $hasWebview -ne [bool]$manifest.files.PSObject.Properties["webviewAsar"]) {
+        throw "Anti-Codex host webview archive and integrity marker do not agree."
+    }
+    if ($hasWebview) { $required["webviewAsar"] = $webviewAsarPath }
     foreach ($path in $required.Values) {
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Anti-Codex host is incomplete: $path" }
     }
@@ -948,7 +962,7 @@ function Test-AntiCodexHost {
             -ExpectedLegacyPrimaryWindowRestoreRepaintCount 0 `
             -ExpectedHostPatchRevision $hostPatchRevision
     }
-    foreach ($name in @("antiCodexExe", "appAsar", "codexCli", "nodeRuntime", "hostIcon", "trayIcon", "appRootIcon")) {
+    foreach ($name in @($required.Keys | Where-Object { $_ -ne "codexHost" })) {
         $actual = Get-AntiCodexSha256 -Path $required[$name]
         if ([string]$manifest.files.$name -ne [string]$actual) { throw "Anti-Codex host marker hash mismatch: $name" }
     }
@@ -961,18 +975,19 @@ function Test-AntiCodexHost {
     if ([string]$manifest.source.codexCli -ne [string](Get-AntiCodexSha256 -Path $required.codexCli)) {
         throw "Anti-Codex host source fingerprint mismatch: codexCli"
     }
-    $integrityProperty = $manifest.PSObject.Properties["asarIntegrity"]
-    $integrity = if ($integrityProperty) { $integrityProperty.Value } else { $null }
     $identityRevision = if ($integrity) { $integrity.PSObject.Properties["executableIdentityRevision"] } else { $null }
     if ($identityRevision -and [string]$identityRevision.Value -ne "1") {
         throw "Anti-Codex host executable identity revision is invalid."
     }
-    if ($identityRevision -or [string](Get-AntiCodexSha256 -Path $required.antiCodexExe) -ne [string](Get-AntiCodexSha256 -Path $required.codexHost)) {
+    if ($identityRevision -or $hasWebview -or [string](Get-AntiCodexSha256 -Path $required.antiCodexExe) -ne [string](Get-AntiCodexSha256 -Path $required.codexHost)) {
         $helper = Join-Path $PSScriptRoot "electron-asar-integrity-host.mjs"
         if (-not $integrity -or -not (Test-Path -LiteralPath $helper -PathType Leaf)) {
             throw "Anti-Codex host ASAR integrity provenance is incomplete."
         }
         [string[]]$identityArgs = @(if ($identityRevision -and [string]$identityRevision.Value -eq "1") { "--brand" })
+        if ($hasWebview) {
+            $identityArgs += @("--webview-hashes", [string]$webviewIntegrityProperty.Value.originalHash, [string]$webviewIntegrityProperty.Value.patchedHash)
+        }
         & $required.nodeRuntime $helper --verify $required.codexHost $required.antiCodexExe ([string]$integrity.originalHeaderHash) ([string]$integrity.patchedHeaderHash) @identityArgs *> $null
         if ($LASTEXITCODE -ne 0) {
             throw "Anti-Codex host differs outside the approved ASAR and identity patches."
@@ -1429,6 +1444,9 @@ function Repair-LegacyRollbackHostBinaryManifest {
     if ($integrity -and [string]$originalBinaryHash -ne [string]$sourceHash) {
         $identityRevision = $integrity.PSObject.Properties["executableIdentityRevision"]
         [string[]]$identityArgs = @(if ($identityRevision -and [string]$identityRevision.Value -eq "1") { "--brand" })
+        if ($integrity.PSObject.Properties["webview"]) {
+            $identityArgs += @("--webview-hashes", [string]$integrity.webview.originalHash, [string]$integrity.webview.patchedHash)
+        }
         & node.exe $integrityHelper --verify $sourceHost $antiCodexHost ([string]$integrity.originalHeaderHash) ([string]$integrity.patchedHeaderHash) @identityArgs *> $null
         if ($LASTEXITCODE -ne 0) { throw "Rollback ASAR integrity patch is invalid." }
         return

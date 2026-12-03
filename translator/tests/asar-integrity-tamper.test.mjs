@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -74,6 +74,29 @@ test("rejects using the same path as both source and target", () => {
     const samePath = runHost(["--patch", sourcePath, sourcePath, ORIGINAL_HASH, PATCHED_HASH]);
     assert.notEqual(samePath.status, 0);
     assert.match(samePath.stderr, /Source and isolated launcher paths must differ/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("binds and verifies both archives for a split desktop package", () => {
+  const { dir, source, sourcePath, targetPath } = fixture();
+  try {
+    const originalWebview = "c".repeat(64);
+    const patchedWebview = "d".repeat(64);
+    const splitSource = Buffer.concat([source, Buffer.from(originalWebview)]);
+    writeFileSync(sourcePath, splitSource);
+    writeFileSync(targetPath, splitSource);
+    const args = [sourcePath, targetPath, ORIGINAL_HASH, PATCHED_HASH, "--webview-hashes", originalWebview, patchedWebview];
+    const patch = runHost(["--patch", ...args]);
+    assert.equal(patch.status, 0, patch.stdout + patch.stderr);
+    assert.ok(readFileSync(targetPath).includes(patchedWebview));
+    const verified = runHost(["--verify", ...args]);
+    assert.equal(verified.status, 0, verified.stdout + verified.stderr);
+    const stale = Buffer.concat([source, Buffer.from(originalWebview)]);
+    stale.write(PATCHED_HASH, source.indexOf(ORIGINAL_HASH), "ascii");
+    writeFileSync(targetPath, stale);
+    assert.notEqual(runHost(["--verify", ...args]).status, 0);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

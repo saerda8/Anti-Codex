@@ -355,6 +355,7 @@ function Test-ActiveHostGuardrails {
     $manifestFiles = Get-ObjectPropertyValue -InputObject $Manifest -Name "files"
     $manifestSource = Get-ObjectPropertyValue -InputObject $Manifest -Name "source"
     $identityIntegrity = Get-ObjectPropertyValue -InputObject $Manifest -Name "asarIntegrity"
+    $webviewIntegrity = Get-ObjectPropertyValue -InputObject $identityIntegrity -Name "webview"
     if ([string](Get-ObjectPropertyValue -InputObject $identityIntegrity -Name "executableIdentityRevision") -ne "1") {
         $failures.Add("active host executable identity requires an update") | Out-Null
     }
@@ -375,6 +376,14 @@ function Test-ActiveHostGuardrails {
         hostIcon = (Join-Path $HostRoot "resources\icon.ico")
         trayIcon = (Join-Path $HostRoot "resources\codex-tray.ico")
         appRootIcon = (Join-Path $HostRoot "icon.ico")
+    }
+    $webviewAsarPath = Join-Path $HostRoot "resources\webview.asar"
+    $recordedWebviewHash = Get-ObjectPropertyValue -InputObject $manifestFiles -Name "webviewAsar"
+    if ($webviewIntegrity -or $recordedWebviewHash -or (Test-Path -LiteralPath $webviewAsarPath)) {
+        $required["webviewAsar"] = $webviewAsarPath
+        if (-not $webviewIntegrity) {
+            $failures.Add("active host marker is missing webview ASAR integrity") | Out-Null
+        }
     }
     foreach ($name in $required.Keys) {
         $path = $required[$name]
@@ -481,7 +490,12 @@ function Test-ActiveHostGuardrails {
                 -not (Test-Path -LiteralPath $node -PathType Leaf)) {
                 $failures.Add("active Anti-Codex.exe ASAR integrity provenance is incomplete") | Out-Null
             } else {
-                & $node $helper --verify $sourceHostPath $required.antiCodexExe $originalHeaderHash $patchedHeaderHash --brand *> $null
+                [string[]]$webviewArgs = @(if ($webviewIntegrity) {
+                    "--webview-hashes"
+                    [string](Get-ObjectPropertyValue -InputObject $webviewIntegrity -Name "originalHash")
+                    [string](Get-ObjectPropertyValue -InputObject $webviewIntegrity -Name "patchedHash")
+                })
+                & $node $helper --verify $sourceHostPath $required.antiCodexExe $originalHeaderHash $patchedHeaderHash --brand @webviewArgs *> $null
                 if ($LASTEXITCODE -ne 0) {
                     $failures.Add("active Anti-Codex.exe differs outside the approved ASAR and identity patches") | Out-Null
                 }

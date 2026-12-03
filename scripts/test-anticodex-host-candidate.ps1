@@ -472,6 +472,15 @@ if ($actualFiles.Count -ne $recordedFiles.Count) {
 
 $antiCodex = Join-Path $candidateAppRoot "Anti-Codex.exe"
 $asarPath = Join-Path $candidateAppRoot "resources\app.asar"
+$webviewAsarPath = Join-Path $candidateAppRoot "resources\webview.asar"
+$hasWebview = Test-Path -LiteralPath $webviewAsarPath -PathType Leaf
+$asarIntegrityProperty = $manifest.PSObject.Properties["asarIntegrity"]
+$asarIntegrity = if ($asarIntegrityProperty) { $asarIntegrityProperty.Value } else { $null }
+$webviewIntegrityProperty = if ($asarIntegrity) { $asarIntegrity.PSObject.Properties["webview"] } else { $null }
+if ($hasWebview -ne [bool]$webviewIntegrityProperty -or
+    $hasWebview -ne [bool]$manifest.files.PSObject.Properties["webviewAsar"]) {
+    throw "Anti-Codex candidate webview archive and integrity marker do not agree."
+}
 $codex = Join-Path $candidateAppRoot "resources\codex.exe"
 $nodeRuntime = Join-Path $candidateAppRoot "resources\cua_node\bin\node.exe"
 $copiedSourceHost = Join-Path $candidateAppRoot $detectedDesktopHost
@@ -482,6 +491,9 @@ $hostIconPalette = Test-AntiCodexIconPalette -Path $hostIcon
 $trayIconPalette = Test-AntiCodexIconPalette -Path $trayIcon
 $appRootIconPalette = Test-AntiCodexIconPalette -Path $appRootIcon
 $asarText = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($asarPath))
+if ($hasWebview) {
+    $asarText += "`n" + [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($webviewAsarPath))
+}
 $settingsDefinitionPattern = '/\*anticodex-local-settings-only\*/account:\{href:`about:blank`,icon:[\w$.]+,message:(?<messages>[\w$]+)\.account\},securitySettings:\{href:`about:blank`,icon:[\w$.]+,message:\k<messages>\.securitySettings\}'
 $settingsAccountHiddenPattern = '/\*anticodex-hide-external-account\*/null'
 $settingsModernSecurityItemPattern = '\{href:[\w$.]+\.securitySettings\.href,id:[`"]external:security-settings[`"],kind:[`"]external[`"],label:[\w$]+\}'
@@ -581,6 +593,9 @@ $expectedHashes = [ordered]@{
     trayIcon = Get-AntiCodexSha256 -Path $trayIcon
     appRootIcon = Get-AntiCodexSha256 -Path $appRootIcon
 }
+if ($hasWebview) {
+    $expectedHashes["webviewAsar"] = Get-AntiCodexSha256 -Path $webviewAsarPath
+}
 foreach ($name in $expectedHashes.Keys) {
     if ([string]$manifest.files.$name -ne [string]$expectedHashes[$name]) {
         throw "Anti-Codex candidate marker hash mismatch: $name"
@@ -595,8 +610,6 @@ if ([string]$manifest.source.codexHost -ne [string](Get-AntiCodexSha256 -Path $c
 if ([string]$manifest.source.codexCli -ne [string]$expectedHashes.codexCli) {
     throw "Anti-Codex candidate source CLI fingerprint does not match the copied Codex CLI."
 }
-$asarIntegrityProperty = $manifest.PSObject.Properties["asarIntegrity"]
-$asarIntegrity = if ($asarIntegrityProperty) { $asarIntegrityProperty.Value } else { $null }
 if (-not $asarIntegrity -or
     [string]$asarIntegrity.originalHeaderHash -notmatch '^[a-fA-F0-9]{64}$' -or
     [string]$asarIntegrity.patchedHeaderHash -notmatch '^[a-fA-F0-9]{64}$' -or
@@ -608,7 +621,12 @@ $asarIntegrityHostScript = Join-Path $PSScriptRoot "electron-asar-integrity-host
 if (-not (Test-Path -LiteralPath $asarIntegrityHostScript -PathType Leaf)) {
     throw "Anti-Codex candidate Electron ASAR integrity verifier is missing."
 }
-$asarIntegrityOutput = @(& $nodeRuntime $asarIntegrityHostScript --verify $copiedSourceHost $antiCodex ([string]$asarIntegrity.originalHeaderHash) ([string]$asarIntegrity.patchedHeaderHash) --brand 2>&1)
+[string[]]$webviewArgs = @(if ($hasWebview) {
+    "--webview-hashes"
+    [string]$webviewIntegrityProperty.Value.originalHash
+    [string]$webviewIntegrityProperty.Value.patchedHash
+})
+$asarIntegrityOutput = @(& $nodeRuntime $asarIntegrityHostScript --verify $copiedSourceHost $antiCodex ([string]$asarIntegrity.originalHeaderHash) ([string]$asarIntegrity.patchedHeaderHash) --brand @webviewArgs 2>&1)
 if ($LASTEXITCODE -ne 0) {
     throw "Anti-Codex candidate isolated launcher ASAR integrity patch is invalid."
 }
@@ -626,6 +644,12 @@ $asarIntegrityScript = Join-Path $PSScriptRoot "verify-anticodex-asar-integrity.
 & $nodeRuntime $asarIntegrityScript $asarPath
 if ($LASTEXITCODE -ne 0) {
     throw "Anti-Codex candidate ASAR integrity validation failed."
+}
+if ($hasWebview) {
+    & $nodeRuntime $asarIntegrityScript $webviewAsarPath
+    if ($LASTEXITCODE -ne 0) {
+        throw "Anti-Codex candidate webview ASAR integrity validation failed."
+    }
 }
 
 $versionOutput = @(& $codex --version 2>&1)

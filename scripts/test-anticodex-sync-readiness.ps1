@@ -30,6 +30,21 @@ function Get-AntiCodexSha256 {
     }
 }
 
+function Test-WebviewArchiveHash {
+    param($Manifest, [string]$HostRoot, [string]$Label)
+
+    $webviewPath = Join-Path $HostRoot "resources\webview.asar"
+    $exists = Test-Path -LiteralPath $webviewPath -PathType Leaf
+    $recordedHash = [string]$Manifest.files.webviewAsar
+    $hasIntegrity = [bool]$Manifest.asarIntegrity.webview
+    if (-not $exists -and -not $recordedHash -and -not $hasIntegrity) { return $true }
+    if (-not $exists -or -not $hasIntegrity -or $recordedHash -ne (Get-AntiCodexSha256 -Path $webviewPath)) {
+        Add-Failure "$Label host webview archive or integrity marker does not match"
+        return $false
+    }
+    return $true
+}
+
 function Add-Failure {
     param([string]$Message)
     $failures.Add($Message) | Out-Null
@@ -1039,6 +1054,9 @@ try {
             if (-not (Test-UnpackedNativeModuleInventory -Manifest $activeManifest -HostRoot $activeHost -Label "active")) {
                 $activeManifestValid = $false
             }
+            if (-not (Test-WebviewArchiveHash -Manifest $activeManifest -HostRoot $activeHost -Label "active")) {
+                $activeManifestValid = $false
+            }
             $activeHostIconPalette = Test-AntiCodexIconPalette -Path $activeHostIcon
             $activeTrayIconPalette = Test-AntiCodexIconPalette -Path $activeTrayIcon
             $activeAppRootIconPalette = Test-AntiCodexIconPalette -Path $activeAppRootIcon
@@ -1110,6 +1128,9 @@ try {
                 Add-Failure "rollback host marker is missing copied source Codex host fingerprint"
             }
             if (-not (Test-UnpackedNativeModuleInventory -Manifest $rollbackManifest -HostRoot $rollbackHost -Label "rollback")) {
+                $rollbackManifestValid = $false
+            }
+            if (-not (Test-WebviewArchiveHash -Manifest $rollbackManifest -HostRoot $rollbackHost -Label "rollback")) {
                 $rollbackManifestValid = $false
             }
             $rollbackHostIconPalette = Test-AntiCodexIconPalette -Path $rollbackHostIcon

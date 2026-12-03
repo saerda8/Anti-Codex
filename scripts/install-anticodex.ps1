@@ -330,6 +330,10 @@ function Write-HostManifest {
             appRootIcon = Get-AntiCodexSha256 -Path (Join-Path $HostRoot "icon.ico")
         }
     }
+    if ($AsarIntegrity.PSObject.Properties["webview"]) {
+        $manifest.asarIntegrity["webview"] = $AsarIntegrity.webview
+        $manifest.files["webviewAsar"] = Get-AntiCodexSha256 -Path (Join-Path $HostRoot "resources\webview.asar")
+    }
     Remove-Item -LiteralPath $temporaryMarker -Force -ErrorAction SilentlyContinue
     $json = $manifest | ConvertTo-Json -Depth 6
     [System.IO.File]::WriteAllText($temporaryMarker, $json, [System.Text.UTF8Encoding]::new($false))
@@ -565,7 +569,12 @@ $asarIntegrityHostScript = Join-Path $ROOT "scripts\electron-asar-integrity-host
 if (-not (Test-Path -LiteralPath $asarIntegrityHostScript -PathType Leaf)) {
     throw "Anti-Codex Electron ASAR integrity host patcher is missing."
 }
-$asarIntegrityOutput = @(& $node $asarIntegrityHostScript --patch $sourceDesktopHostPath $antiCodexHost ([string]$brandResult.oldHeaderHash) ([string]$brandResult.newHeaderHash) --brand 2>&1)
+[string[]]$webviewArgs = @(if ($brandResult.PSObject.Properties["webview"]) {
+    "--webview-hashes"
+    [string]$brandResult.webview.oldHeaderHash
+    [string]$brandResult.webview.newHeaderHash
+})
+$asarIntegrityOutput = @(& $node $asarIntegrityHostScript --patch $sourceDesktopHostPath $antiCodexHost ([string]$brandResult.oldHeaderHash) ([string]$brandResult.newHeaderHash) --brand @webviewArgs 2>&1)
 if ($LASTEXITCODE -ne 0) {
     throw "Anti-Codex isolated launcher ASAR integrity patch failed."
 }
@@ -574,6 +583,12 @@ if ($asarIntegrityResult.ok -ne $true -or $asarIntegrityResult.branded -ne $true
     [string]$asarIntegrityResult.originalHash -ne [string]$brandResult.oldHeaderHash -or
     [string]$asarIntegrityResult.patchedHash -ne [string]$brandResult.newHeaderHash) {
     throw "Anti-Codex isolated launcher ASAR integrity receipt does not match the patched archive."
+}
+if ($webviewArgs.Count -gt 0 -and
+    (-not $asarIntegrityResult.PSObject.Properties["webview"] -or
+        [string]$asarIntegrityResult.webview.originalHash -ne [string]$brandResult.webview.oldHeaderHash -or
+        [string]$asarIntegrityResult.webview.patchedHash -ne [string]$brandResult.webview.newHeaderHash)) {
+    throw "Anti-Codex isolated launcher ASAR integrity receipt does not match the patched webview."
 }
 if ((Get-AntiCodexSha256 -Path $sourceDesktopHostPath) -ne (Get-AntiCodexSha256 -Path (Join-Path $sourceCodex $stagedDesktopHost))) {
     throw "Anti-Codex copied source host bytes changed during activation."
