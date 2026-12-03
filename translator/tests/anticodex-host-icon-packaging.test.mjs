@@ -81,6 +81,7 @@ test("the installed window icon keeper can restore a missing Anti-Codex tray ico
   assert.ok(windowIconScript.includes("OwlElectron_NotifyIconHostWindow"), "target the copied client's native tray window");
   assert.ok(windowIconScript.includes('RegisterWindowMessage("TaskbarCreated")'), "ask the tray window to re-register normally");
   assert.ok(windowIconScript.includes('criticalPatches -contains "windows-tray-icon"'), "skip older hosts without an isolated tray identity");
+  assert.match(windowIconScript, /-not \$trayRegistrationRequested -or -not \[AntiCodex\.Native\.WindowIconKeeper\]::HasTrayIcon\(\)/, "a stale tray rectangle must not skip the first registration request");
   assert.ok(runtimeSync.includes('"scripts\\apply-anticodex-window-icon.ps1"'), "sync the window icon keeper to the installed runtime");
 });
 

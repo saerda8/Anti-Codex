@@ -100,7 +100,7 @@ namespace AntiCodex.Native
             return Shell_NotifyIconGetRect(ref icon, out bounds) == 0;
         }
 
-        public static void RequestTrayRegistration(uint processId)
+        public static bool RequestTrayRegistration(uint processId)
         {
             IntPtr trayWindow = IntPtr.Zero;
             EnumWindows((window, context) =>
@@ -114,13 +114,13 @@ namespace AntiCodex.Native
                 trayWindow = window;
                 return false;
             }, IntPtr.Zero);
-            if (trayWindow == IntPtr.Zero) return;
+            if (trayWindow == IntPtr.Zero) return false;
 
             // Reuse the tray host's normal Explorer restart handler.
             uint message = RegisterWindowMessage("TaskbarCreated");
             uint trayOwner;
             GetWindowThreadProcessId(trayWindow, out trayOwner);
-            if (message != 0 && trayOwner == processId)
+            return message != 0 && trayOwner == processId &&
                 PostMessage(trayWindow, message, IntPtr.Zero, IntPtr.Zero);
         }
     }
@@ -142,6 +142,7 @@ if ($process.Path -ieq $appExecutable) {
 }
 $trayCheckUntil = $null
 $nextTrayCheck = $null
+$trayRegistrationRequested = $false
 $lastWindow = [IntPtr]::Zero
 $applied = $false
 while (-not $process.HasExited) {
@@ -164,13 +165,15 @@ while (-not $process.HasExited) {
         if ($null -eq $trayCheckUntil) {
             $nextTrayCheck = $now.AddSeconds(2)
             $trayCheckUntil = $now.AddSeconds(15)
+        } elseif ($now -ge $trayCheckUntil) {
+            $checkTray = $false
         } elseif ($now -ge $nextTrayCheck) {
-            if ([AntiCodex.Native.WindowIconKeeper]::HasTrayIcon() -or $now -ge $trayCheckUntil) {
-                $checkTray = $false
-            } else {
-                [AntiCodex.Native.WindowIconKeeper]::RequestTrayRegistration([uint32]$TargetProcessId)
-                $nextTrayCheck = $now.AddSeconds(3)
+            # Explorer can still report the previous process's tray rectangle during a restart.
+            if (-not $trayRegistrationRequested -or -not [AntiCodex.Native.WindowIconKeeper]::HasTrayIcon()) {
+                $requested = [AntiCodex.Native.WindowIconKeeper]::RequestTrayRegistration([uint32]$TargetProcessId)
+                $trayRegistrationRequested = $trayRegistrationRequested -or $requested
             }
+            $nextTrayCheck = $now.AddSeconds(3)
         }
     }
     Start-Sleep -Milliseconds 250
