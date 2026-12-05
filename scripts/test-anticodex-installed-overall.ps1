@@ -287,7 +287,12 @@ try {
             $integrityHelper = Join-Path $PSScriptRoot "electron-asar-integrity-host.mjs"
             $identityRevision = $integrity.PSObject.Properties["executableIdentityRevision"]
             if ($identityRevision -and [string]$identityRevision.Value -eq "1") {
-                & $integrityNode $integrityHelper --verify $sourceHost $activeMainExe ([string]$integrity.originalHeaderHash) ([string]$integrity.patchedHeaderHash) --brand *> $null
+                [string[]]$webviewArgs = @(if ($integrity.PSObject.Properties["webview"]) {
+                    "--webview-hashes"
+                    [string]$integrity.webview.originalHash
+                    [string]$integrity.webview.patchedHash
+                })
+                & $integrityNode $integrityHelper --verify $sourceHost $activeMainExe ([string]$integrity.originalHeaderHash) ([string]$integrity.patchedHeaderHash) --brand @webviewArgs *> $null
                 $hostIntegrityVerified = ($LASTEXITCODE -eq 0)
             }
         }
