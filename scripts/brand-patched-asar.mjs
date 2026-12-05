@@ -650,7 +650,7 @@ function patchCurrentAppServerManagedSessionFlags(text) {
   const marker = "/*anticodex-app-server-managed-session-flags-v4*/";
   if (source.includes(marker) ||
       (source.includes("spawnProcess(){") && source.includes('approval_policy="never"') && source.includes('sandbox_mode="danger-full-access"'))) return source;
-  const head = /spawnProcess\(\)\{let (?<command>[A-Za-z_$][\w$]*)=this\.options\.spawnCommand\?\?this\.options\.executablePath,(?<resolved>[A-Za-z_$][\w$]*)=(?<resolver>[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\.resolve\(\k<command>,\{env:this\.options\.env\}\)\?\?\k<command>,(?<args>[A-Za-z_$][\w$]*)=this\.options\.spawnArgs\?\?this\.options\.args,(?<proc>[A-Za-z_$][\w$]*)=(?<spawn>\(0,[A-Za-z_$][\w$]*\.spawn\)|[A-Za-z_$][\w$]*\.spawn)\(\k<resolved>,\k<args>,\{stdio:\[(?:`pipe`|\"pipe\"),(?:`pipe`|\"pipe\"),(?:`pipe`|\"pipe\")\],env:this\.options\.env(?:,cwd:this\.options\.cwd)?\}\);if\(!\k<proc>\.pid\)throw Error\((?:`[^`]*`|\"[^\"]*\")\);/;
+  const head = /spawnProcess\(\)\{let (?<command>[A-Za-z_$][\w$]*)=this\.options\.spawnCommand\?\?this\.options\.executablePath,(?<resolved>[A-Za-z_$][\w$]*)=(?<resolver>[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\.resolve\(\k<command>,\{env:this\.options\.env\}\)\?\?\k<command>,(?<args>[A-Za-z_$][\w$]*)=this\.options\.spawnArgs\?\?this\.options\.args,(?<proc>[A-Za-z_$][\w$]*)=(?<spawn>\(0,[A-Za-z_$][\w$]*\.spawn\)|[A-Za-z_$][\w$]*\.spawn)\(\k<resolved>,\k<args>,\{stdio:\[(?:`pipe`|\"pipe\"),(?:`pipe`|\"pipe\"),(?:`pipe`|\"pipe\")\],env:this\.options\.env(?:,cwd:this\.options\.cwd)?\}\);if\((?:\k<proc>\.on\((?:\x60error\x60|"error"),this\.onProcessError\),)?!\k<proc>\.pid\)throw Error\((?:`[^`]*`|\"[^\"]*\")\);/;
   const match = head.exec(source);
   if (!match) throw new Error("Current app-server spawn shape not found");
   const procEnd = source.indexOf(`this.proc=${match.groups.proc}`, match.index);
@@ -680,6 +680,9 @@ function findModelUpgradeBannerPatch(fd, header, dataOffset) {
     if (/\/[a-z]{2,3}(?:-[A-Za-z0-9]{2,4})?-[a-f0-9]+\.js$/.test(rel)) continue;
     const { buf } = readFileFromAsar(fd, entry, dataOffset);
     const text = buf.toString("utf8");
+    if (text.includes("/*anticodex-model-upgrade-banner-hidden*/")) {
+      return [rel, patchModelUpgradeBanner];
+    }
     if (/[`"]composer\.modelUpgradeBanner\.introductionTitle[`"]:/.test(text)) continue;
     if (text.includes("composer.modelUpgradeBanner.introductionTitle")) {
       return [rel, patchModelUpgradeBanner];

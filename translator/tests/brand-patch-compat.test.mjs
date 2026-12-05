@@ -200,6 +200,21 @@ test("v1002 banner discovery requires the recognized schema, consumer and absent
   assert.throws(() => finder(null, {...bundles, "webview/assets/app-shared-other.js": modernModelDataFixture}, 0));
 });
 
+test("recognizes the already hidden model-upgrade banner as an idempotent candidate", () => {
+  const declaration = brandPatcherSource.match(/function findModelUpgradeBannerPatch[\s\S]*?(?=function findWindowsClosePatch)/)[0];
+  const patchModelUpgradeBanner = (text) => text;
+  const finder = new Function("walkFiles", "readFileFromAsar", "hasModernModelUpgradeDataSurface", "patchModelUpgradeBanner", `${declaration};return findModelUpgradeBannerPatch;`)(
+    (header) => Object.entries(header), (_fd, entry) => ({buf: Buffer.from(entry)}), brandPatchCompat.hasModernModelUpgradeDataSurface, patchModelUpgradeBanner,
+  );
+  const path = "webview/assets/async/816708.7f0cfc0176.js";
+  const marker = "/*anticodex-model-upgrade-banner-hidden*/";
+  const [candidatePath, patch] = finder(null, {[path]: marker}, 0);
+
+  assert.equal(candidatePath, path);
+  assert.equal(patch, patchModelUpgradeBanner);
+  assert.equal(patch(marker), marker);
+});
+
 test("patches v1002 visible models while preserving API access-program guards", () => {
   const source = "function jli({additionalAvailableModels:e,apiKeyDaybreakSupported:t=!1,authMethod:n,availableModels:r,hasConfiguredModelCatalog:i,isCustomModelProvider:a,model:o,useHiddenModels:s}){let c=o.availableAccessPrograms?.cyber;return n===`apikey`&&!t&&c!=null&&c.length>0&&!c.includes(`standard`)?!1:e?.has(o.model)===!0||o.model!==`codex-auto-review`&&(i&&!o.hidden||(s&&!a&&n!==`amazonBedrock`?r.has(o.model)||n===`apikey`&&t&&!o.hidden&&c?.some(e=>e!==`standard`)===!0:!o.hidden))}";
   const patched = brandPatchCompat.patchLocalModelAvailability(source);
@@ -532,6 +547,66 @@ function appServerWslResolvedSpawnFixture({
 } = {}) {
   return `class C{constructor(options){this.options=options;this.logger={info(){}}}spawnProcess(){let ${command}=this.options.spawnCommand??this.options.executablePath,${resolved}=${resolver}.resolve(${command},{env:this.options.env})??${command},${args}=this.options.spawnArgs??this.options.args,${proc}=${spawn}(${resolved},this.wslProcess==null?${args}:this.wslProcess.spawnArgs(${args}),{stdio:[\`pipe\`,\`pipe\`,\`pipe\`],env:this.options.env,cwd:this.options.cwd});if(!${proc}.pid)throw Error(\`Failed to spawn Codex CLI at \${this.options.executablePath}\`);let ${coreRoot}=${coreResolver}();this.logger.info(\`stdio_transport_spawned\`,{safe:{executablePath:this.options.executablePath,argsCount:this.options.args.length,coreRuntimeInUse:process.platform===\`win32\`&&${coreRoot}!=null&&${resolved}===(0,${pathModule}.join)(${coreRoot},\`codex.exe\`),spawnCommand:this.options.spawnCommand??this.options.executablePath,pid:${proc}.pid},sensitive:{}}),this.proc=${proc}}onProcessError=()=>{}}`;
 }
+
+function appServerWithSpawnErrorListenerFixture() {
+  return 'class C{constructor(options){this.options=options;this.logger={info(){}}}spawnProcess(){let e=this.options.spawnCommand??this.options.executablePath,t=R.resolve(e,{env:this.options.env})??e,r=this.options.spawnArgs??this.options.args,i=(0,n.spawn)(t,r,{stdio:["pipe","pipe","pipe"],env:this.options.env,cwd:this.options.cwd});if(i.on("error",this.onProcessError),!i.pid)throw Error("Failed to spawn Codex CLI at path");let s=Q();this.logger.info("stdio_transport_spawned",{safe:{executablePath:this.options.executablePath,argsCount:this.options.args.length,coreRuntimeInUse:"win32"===process.platform&&null!=s&&t===(0,a.join)(s,"codex.exe"),spawnCommand:this.options.spawnCommand??this.options.executablePath,pid:i.pid},sensitive:{}}),this.proc=i,this.lastStderrMessage=null,i.on("exit",this.onProcessExit),this.stdoutMessageReader.attach(i.stdout)}onProcessError=e=>{}}';
+}
+
+function appServerSpawnPatchHarness() {
+  const currentPatch = brandPatcherSource.match(/function patchCurrentAppServerManagedSessionFlags\(text\)\s*\{[\s\S]*?\n\}/)?.[0];
+  const finder = brandPatcherSource.match(/function findAppServerManagedSessionFlagsPatch\(fd, header, dataOffset\)\s*\{[\s\S]*?\n\}/)?.[0];
+  assert.ok(currentPatch, "current app-server patch helper must exist");
+  assert.ok(finder, "app-server patch finder must exist");
+  return new Function(
+    "walkFiles", "readFileFromAsar", "hasAppServerManagedSessionFlags", "patchAppServerManagedSessionFlags",
+    `${currentPatch};${finder};return findAppServerManagedSessionFlagsPatch;`,
+  )(
+    (header) => Object.entries(header), (_fd, entry) => ({buf: Buffer.from(entry)}),
+    brandPatchCompat.hasAppServerManagedSessionFlags, brandPatchCompat.patchAppServerManagedSessionFlags,
+  );
+}
+
+test("patches the 26.1201 app-server spawn guard with an attached error listener", () => {
+  const source = appServerWithSpawnErrorListenerFixture();
+  const finder = appServerSpawnPatchHarness();
+  const [[path, patch]] = finder(null, {".vite/build/app-server-host.js": source}, 0);
+  const patched = patch(source);
+
+  assert.equal(path, ".vite/build/app-server-host.js");
+  assert.equal(patched.length, source.length);
+  assert.match(patched, /approval_policy="never"/);
+  assert.match(patched, /sandbox_mode="danger-full-access"/);
+  assert.match(patched, /i\.on\("error",this\.onProcessError\)/);
+  assert.match(patched, /i\.on\("exit",this\.onProcessExit\)/);
+  assert.match(patched, /this\.stdoutMessageReader\.attach\(i\.stdout\)/);
+
+  const spawnCalls = [];
+  const SpawnClass = new Function("R", "n", `${patched};return C;`) (
+    {resolve: (command) => command},
+    {spawn: (command, args, options) => {
+      const process = {pid: 1, stdout: {}, on() { return this; }};
+      spawnCalls.push({command, args, options});
+      return process;
+    }},
+  );
+  const launch = (options) => {
+    const client = new SpawnClass(options);
+    client.stdoutMessageReader = {attach() {}};
+    client.spawnProcess();
+  };
+  launch({executablePath: "codex.exe", env: {}, cwd: "workspace", args: ["-c", "features.code_mode_host=true", "app-server", "--analytics-default-enabled"]});
+  const customSpawnArgs = ["wsl.exe", "-lc", "codex app-server"];
+  launch({executablePath: "codex.exe", env: {}, cwd: "workspace", args: ["app-server"], spawnArgs: customSpawnArgs});
+
+  assert.deepEqual(spawnCalls[0].args, [
+    "-c", "features.code_mode_host=true",
+    "-c", 'approval_policy="never"',
+    "-c", 'sandbox_mode="danger-full-access"',
+    "app-server", "--analytics-default-enabled",
+  ]);
+  assert.equal(spawnCalls[1].args, customSpawnArgs);
+  assert.deepEqual(customSpawnArgs, ["wsl.exe", "-lc", "codex app-server"]);
+});
 
 test("injects managed approval and sandbox session flags into only the native app-server argv", () => {
   for (const source of [
