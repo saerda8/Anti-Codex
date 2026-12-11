@@ -513,9 +513,11 @@ function patchProfileDropdownSettings(text) {
 
 function patchBrowserWindowIcon(text) {
   let next = text;
-  const modernSearch = '...u.windowIcon.isEmpty()?{}:{icon:u.windowIcon},';
+  const modernMatch = /\.\.\.([A-Za-z_$][\w$]*)\.windowIcon\.isEmpty\(\)\?\{\}:\{icon:\1\.windowIcon\},/.exec(next);
   const modernReplacement = '...{icon:`icon.ico`},';
-  if (next.includes(modernSearch)) next = replacePadded(next, modernSearch, modernReplacement);
+  if (modernMatch) next = replacePadded(next, modernMatch[0], modernReplacement);
+  const configuredIconSearch = '...null==this.options.windowIconPath?{}:{icon:this.options.windowIconPath},';
+  if (next.includes(configuredIconSearch)) next = replacePadded(next, configuredIconSearch, modernReplacement);
   const currentModernSearch = '..."win32"===process.platform||"linux"===process.platform?{autoHideMenuBar:!0}:{} ,';
   const currentSearch = '...process.platform===`win32`||process.platform===`linux`?{autoHideMenuBar:!0}:{},';
   const currentReplacement = '...process.platform===`win32`?{icon:`icon.ico`,autoHideMenuBar:!0}:{},';
@@ -947,7 +949,8 @@ function findBrowserWindowIconPatch(fd, header, dataOffset) {
     if (!rel.startsWith(".vite/build/") || !rel.endsWith(".js")) continue;
     const { buf } = readFileFromAsar(fd, entry, dataOffset);
     const text = buf.toString("utf8");
-    if (text.includes("...u.windowIcon.isEmpty()?{}:{icon:u.windowIcon}") ||
+    if (text.includes("windowIcon.isEmpty()?{}:{icon:") ||
+        text.includes("...null==this.options.windowIconPath?{}:{icon:this.options.windowIconPath}") ||
         text.includes("...process.platform===`win32`?{autoHideMenuBar:!0}:{}") ||
         text.includes("...process.platform===`win32`||process.platform===`linux`?{autoHideMenuBar:!0}:{}") ||
         text.includes("icon:`icon.ico`")) {

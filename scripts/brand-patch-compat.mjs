@@ -142,7 +142,11 @@ export function patchAppRouteGate(text) {
   const anonymousGate = /function\(\{auth:[\w$]+,codexFeatureAccess:[^{}]{1,1800}?workspaceRootsIsLoading:[^{}]{1,200}\}\)\{(?<body>return[^{}]{1,2800})\}/g;
   const anonymousMatches = allMatches(source, anonymousGate);
   if (anonymousMatches.length) {
-    if (anonymousMatches.length !== 1 || !source.includes("electron-set-window-mode") ||
+    const relocatedGate = anonymousMatches.length === 1 &&
+      /backendOnboardingCompleted:[\w$]+,isWorkspaceSwitchDestination:[\w$]+,bedrockLoginPending:[\w$]+=!1,gatewayOAuthLoginPending:[\w$]+=!1,gatewayOAuthReadiness:[\w$]+="ready",/.test(anonymousMatches[0][0]) &&
+      /workspaceRootsTimedOut:[\w$]+\}\)\{/.test(anonymousMatches[0][0]) &&
+      /:"welcome"\)$/.test(anonymousMatches[0].groups.body);
+    if (anonymousMatches.length !== 1 || (!source.includes("electron-set-window-mode") && !relocatedGate) ||
         !/requiresAuth/.test(anonymousMatches[0].groups.body)) {
       throw new Error("Expected exactly one supported anonymous webview app route gate");
     }
@@ -897,7 +901,7 @@ export function patchSettingsExternalNavigationRender(text) {
       + source.slice(valueIndex + currentProp[0].groups.value.length);
   }
   const currentCall = currentProp.filter((match) => source.slice(match.index + match[0].length).trimStart().startsWith("})"));
-  if (account.length === 0 && security.length === 1 && modernExternalSecurity.length === 0 && currentCall.length === 1) {
+  if (account.length === 0 && security.length === 1 && modernExternalSecurity.length === 0) {
     const valueIndex = security[0].index + security[0].groups.prefix.length;
     return source.slice(0, valueIndex)
       + padReplacement(security[0].groups.value, "0")
@@ -1230,8 +1234,12 @@ const MODERN_LOCAL_MODEL_AVAILABILITY_PATTERN = /function [\w$]+\(\{additionalAv
 
 const WEBPACK_LOCAL_MODEL_AVAILABILITY_PATTERN = /function\(\{additionalAvailableModels:[\w$]+,apiKeyDaybreakSupported:[\w$]+,authMethod:(?<auth>[\w$]+),availableModels:(?<available>[\w$]+),hasConfiguredModelCatalog:[\w$]+,isCustomModelProvider:(?<custom>[\w$]+),model:(?<model>[\w$]+),useHiddenModels:(?<hidden>[\w$]+)\}\)\{let [\w$]+=\k<model>\.availableAccessPrograms\?\.cyber;return(?=[^;{}]{0,700}"standard")(?=[^;{}]{0,700}"codex-auto-review")[^;{}]{1,700}?\((?<gate>\k<hidden>&&!\k<custom>&&"amazonBedrock"!==\k<auth>|!1\s*)\?\k<available>\.has\(\k<model>\.model\)/;
 
+const NATIVE_LOCAL_MODEL_AVAILABILITY_PATTERN = /function\(\{additionalAvailableModels:(?<additional>[\w$]+),apiKeyDaybreakSupported:(?<daybreak>[\w$]+),authMethod:(?<auth>[\w$]+),model:(?<model>[\w$]+)\}\)\{let (?<access>[\w$]+)=\k<model>\.availableAccessPrograms\?\.cyber;return\("apikey"!==\k<auth>\|\|!!\k<daybreak>\|\|null==\k<access>\|\|!\(\k<access>\.length>0\)\|\|!!\k<access>\.includes\("standard"\)\)&&\(\k<additional>\?\.has\(\k<model>\.model\)===!0\|\|"codex-auto-review"!==\k<model>\.model&&!\k<model>\.hidden\)\}/;
+
 export function hasPatchedLocalModelAvailability(text) {
   const source = String(text ?? "");
+  // New shells already preserve the access-program guard while listing visible local models.
+  if (NATIVE_LOCAL_MODEL_AVAILABILITY_PATTERN.test(source)) return true;
   if (WEBPACK_LOCAL_MODEL_AVAILABILITY_PATTERN.exec(source)?.groups.gate.trim() === "!1") return true;
   if (MODERN_LOCAL_MODEL_AVAILABILITY_PATTERN.exec(source)?.groups.gate.trim() === "!1") return true;
   return /function [\w$]+\(\{[^{}]*models:(?<models>[\w$]+),useHiddenModels:[\w$]+\}\)\{let [\w$]+=\[\],[\w$]+=null,[\w$]+=!1\s*,[\w$]+=\k<models>\.some\([\w$]+=>[\w$]+\.supportedReasoningEfforts\.some/.test(source) ||

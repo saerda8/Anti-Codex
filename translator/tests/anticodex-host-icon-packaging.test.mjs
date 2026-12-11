@@ -76,6 +76,26 @@ test("the real Node route applies the isolated icon after every client launch", 
   assert.match(windowIconScript, /TargetProcessId/);
 });
 
+test("brands the 26.1209 window icon options while preserving native menu behavior", () => {
+  const padded = brandPatcher.match(/function replacePadded[\s\S]*?(?=function replaceBetweenPadded)/)[0];
+  const patcher = brandPatcher.match(/function patchBrowserWindowIcon[\s\S]*?(?=function patchLocalPluginCatalog)/)[0];
+  const patch = new Function(padded + patcher + ";return patchBrowserWindowIcon;")();
+  const source = 'function main(){return{title:"test",...null==this.options.windowIconPath?{}:{icon:this.options.windowIconPath},..."win32"===process.platform||"linux"===process.platform?{autoHideMenuBar:!0}:{},show:false}};function dialog(d){return{...d.windowIcon.isEmpty()?{}:{icon:d.windowIcon},modal:true}}';
+  const patched = patch(source);
+  assert.equal(Buffer.byteLength(patched), Buffer.byteLength(source));
+  assert.equal(patch(patched), patched);
+  const run = new Function("process", patched + ';return{main:main.call({options:{windowIconPath:"original.ico"}}),dialog:dialog({windowIcon:{isEmpty(){return false}}})};');
+  for (const platform of ["win32", "linux", "darwin"]) {
+    const result = run({platform});
+    assert.equal(result.main.icon, "icon.ico");
+    assert.equal(result.main.title, "test");
+    assert.equal(result.main.show, false);
+    assert.equal(result.main.autoHideMenuBar, platform === "darwin" ? undefined : true);
+    assert.equal(result.dialog.icon, "icon.ico");
+    assert.equal(result.dialog.modal, true);
+  }
+});
+
 test("the installed window icon keeper can restore a missing Anti-Codex tray icon during startup", () => {
   assert.ok(windowIconScript.includes("Shell_NotifyIconGetRect"), "check the live tray registration");
   assert.ok(windowIconScript.includes("OwlElectron_NotifyIconHostWindow"), "target the copied client's native tray window");

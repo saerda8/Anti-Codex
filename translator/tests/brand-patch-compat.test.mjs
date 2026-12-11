@@ -80,6 +80,22 @@ test("webpack anonymous route gate keeps the surrounding workspace readiness eff
   assert.equal(brandPatchCompat.patchAppRouteGate(patched), patched);
 });
 
+test("patches the 26.1209 backend onboarding route without relying on a colocated window-mode effect", () => {
+  const source = 'let route=function({auth:e,codexFeatureAccess:t,backendOnboardingCompleted:n,isWorkspaceSwitchDestination:a,bedrockLoginPending:r=!1,gatewayOAuthLoginPending:i=!1,gatewayOAuthReadiness:l="ready",forcedOverride:s,isOnboardingContextFetched:o,isOnboardingContextLoading:c,projectlessOnboardingCompleted:d,workspaceRootsData:u,workspaceRootsIsLoading:h,workspaceRootsTimedOut:p}){return i||r?"login":e.isLoading?null:!e.authMethod&&e.requiresAuth||"chatgpt"===e.authMethod&&!1===e.hasChatGptToken?"login":"loading"===t.status?null:"allowed"!==t.status?"app":"loading"===l?null:"required"===l?"login":s||(n||a||d||p||(u?.roots.length??0)>0?"app":c&&!o||h?null:"welcome")};const nativeEffect=()=>dispatch("route-ready");';
+  const patched = brandPatchCompat.patchAppRouteGate(source);
+
+  assert.equal(patched.length, source.length);
+  assert.match(patched, /\/\*anticodex-app-route\*\/return`app`/);
+  assert.match(patched, /backendOnboardingCompleted:n,isWorkspaceSwitchDestination:a/);
+  assert.match(patched, /workspaceRootsTimedOut:p/);
+  assert.match(patched, /const nativeEffect=\(\)=>dispatch\("route-ready"\)/);
+  assert.equal(new Function("dispatch", `${patched};return route({})`)(), "app");
+  assert.equal(brandPatchCompat.patchAppRouteGate(patched), patched);
+
+  const unrelated = 'function({auth:e,codexFeatureAccess:t,workspaceRootsIsLoading:h}){return e.isLoading?null:"welcome"}';
+  assert.throws(() => brandPatchCompat.patchAppRouteGate(unrelated), /Expected exactly one supported anonymous webview app route gate/);
+});
+
 test("webpack anonymous model filter retains access-program and hidden-model guards", () => {
   const source = 'function({additionalAvailableModels:e,apiKeyDaybreakSupported:t,authMethod:n,availableModels:r,hasConfiguredModelCatalog:i,isCustomModelProvider:a,model:s,useHiddenModels:o}){let l=s.availableAccessPrograms?.cyber;return("apikey"!==n||!!t||null==l||!(l.length>0)||!!l.includes("standard"))&&(e?.has(s.model)===!0||"codex-auto-review"!==s.model&&(i&&!s.hidden||(o&&!a&&"amazonBedrock"!==n?r.has(s.model)||"apikey"===n&&t&&!s.hidden&&l?.some(e=>"standard"!==e)===!0:!s.hidden)))}';
   const patched = brandPatchCompat.patchLocalModelAvailability(source);
@@ -92,6 +108,25 @@ test("webpack anonymous model filter retains access-program and hidden-model gua
   assert.equal(filter({...options, model: {...options.model, availableAccessPrograms: {cyber: ["restricted"]}}}), false);
   assert.equal(brandPatchCompat.hasPatchedLocalModelAvailability(patched), true);
   assert.equal(brandPatchCompat.patchLocalModelAvailability(patched), patched);
+});
+
+test("recognizes the 26.1209 local-model filter while preserving access, hidden, and review guards", () => {
+  const source = 'function({additionalAvailableModels:e,apiKeyDaybreakSupported:t,authMethod:n,model:r}){let i=r.availableAccessPrograms?.cyber;return("apikey"!==n||!!t||null==i||!(i.length>0)||!!i.includes("standard"))&&(e?.has(r.model)===!0||"codex-auto-review"!==r.model&&!r.hidden)}';
+  const patched = brandPatchCompat.patchLocalModelAvailability(source);
+  assert.equal(patched, source);
+  assert.equal(brandPatchCompat.hasPatchedLocalModelAvailability(patched), true);
+  assert.equal(brandPatchCompat.patchLocalModelAvailability(patched), patched);
+
+  const filter = new Function(`return (${patched})`)();
+  const options = {additionalAvailableModels: new Set(), apiKeyDaybreakSupported: false, authMethod: "apikey"};
+  assert.equal(filter({...options, model: {model: "hidden", hidden: true}}), false);
+  assert.equal(filter({...options, model: {model: "visible", hidden: false}}), true);
+  assert.equal(filter({...options, model: {model: "codex-auto-review", hidden: false}}), false);
+  assert.equal(filter({...options, model: {model: "restricted", hidden: false, availableAccessPrograms: {cyber: ["restricted"]}}}), false);
+
+  const damaged = source.replace('!!i.includes("standard")', '!!i.includes("other")');
+  assert.equal(brandPatchCompat.hasPatchedLocalModelAvailability(damaged), false);
+  assert.throws(() => brandPatchCompat.patchLocalModelAvailability(damaged), /Local model availability filter pattern not found/);
 });
 
 test("webpack model warnings preserve model selection and patch every notice", () => {
@@ -175,6 +210,17 @@ test("supports the v1002 settings definition and external-entry render shape", (
   assert.equal(patchedRender.length, modernSettingsRenderFixture.length);
   assert.match(patchedRender, /securitySettingsEnabled:0/);
   assert.equal(brandPatchCompat.patchSettingsExternalNavigationRender(patchedRender), patchedRender);
+});
+
+test("patches the 26.1209 settings renderer without confusing the prop contract with its JSX caller", () => {
+  const source = 'function e8(e){return(0,s.jsx)(e6,{...e,securitySettingsEnabled:i})}function e6({securitySettingsEnabled:I}){return I?"external-security":null}';
+  const patched = brandPatchCompat.patchSettingsExternalNavigationRender(source);
+
+  assert.equal(patched.length, source.length);
+  assert.match(patched, /\(0,s\.jsx\)\(e6,\{\.\.\.e,securitySettingsEnabled:0\}\)/);
+  assert.match(patched, /function e6\(\{securitySettingsEnabled:I\}\)/);
+  assert.match(patched, /external-security/);
+  assert.equal(brandPatchCompat.patchSettingsExternalNavigationRender(patched), patched);
 });
 
 test("recognizes the v1002 model-upgrade data surface when the banner UI is retired", () => {
