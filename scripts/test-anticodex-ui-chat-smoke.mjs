@@ -48,6 +48,8 @@ import {
   snapshotProtectedTree,
 } from "./lib/protected-tree-evidence.mjs";
 
+const VISIBLE_COMPOSER_EXPRESSION = "([...document.querySelectorAll('[data-codex-composer].ProseMirror')].find(node => node.checkVisibility()) || [...document.querySelectorAll('.ProseMirror')].find(node => node.checkVisibility()))";
+
 const args = new Map();
 for (let i = 2; i < process.argv.length; i += 1) {
   const key = process.argv[i];
@@ -3308,7 +3310,7 @@ async function waitForVisibleComposerIdle(ws, timeoutMs = 20_000) {
             && style.visibility !== 'hidden'
             && style.pointerEvents !== 'none';
         };
-        const composer = document.querySelector('[data-codex-composer].ProseMirror') || document.querySelector('.ProseMirror');
+        const composer = ${VISIBLE_COMPOSER_EXPRESSION};
         const buttons = Array.from(document.querySelectorAll('button')).filter(visible);
         const labels = buttons.map((button) => String(button.getAttribute('aria-label') || button.textContent || '').trim()).filter(Boolean);
         const isStopControl = (button) => {
@@ -3348,7 +3350,7 @@ function recoverStaleComposerExpression() {
       || bodyText.includes(${safeMarkerPrefix})
       || /desktop-visible-|ui_local_after_role_fix_|UI_(WEB_SEARCH|LOCAL_PROJECT|CODING_PROJECT|COMPLEX_PROJECT|REPORT_SITE|AGENTIC_STEP_FLOW|CHAT)_SMOKE/i.test(bodyText);
     if (!isTestResidue) return { controls, skipped: true, reason: 'no known UI smoke residue', tail: bodyText.slice(-500) };
-    const composer = document.querySelector('[data-codex-composer].ProseMirror') || document.querySelector('.ProseMirror');
+    const composer = ${VISIBLE_COMPOSER_EXPRESSION};
     const composerRect = composer?.getBoundingClientRect();
     for (const button of [...document.querySelectorAll('button')]) {
       const rect = button.getBoundingClientRect();
@@ -3388,7 +3390,7 @@ function responseHistoryAssistantMarkerCount(text) {
 
 function recoverIdleBackendStaleComposerExpression() {
   return `(() => {
-    const composer = document.querySelector('[data-codex-composer].ProseMirror') || document.querySelector('.ProseMirror');
+    const composer = ${VISIBLE_COMPOSER_EXPRESSION};
     const composerRect = composer?.getBoundingClientRect();
     const controls = [];
     for (const button of [...document.querySelectorAll('button')]) {
@@ -3473,7 +3475,7 @@ function sendButtonProbeExpression(expectedText) {
   const expected = JSON.stringify(expectedText);
   return `(() => {
     const expected = ${expected};
-    const composer = document.querySelector('[data-codex-composer].ProseMirror') || document.querySelector('.ProseMirror');
+    const composer = ${VISIBLE_COMPOSER_EXPRESSION};
     const composerRect = composer?.getBoundingClientRect();
     const labelFor = (button) => (button.getAttribute('aria-label') || button.getAttribute('title') || button.getAttribute('data-testid') || button.textContent || '').trim();
     const visibleButtons = [...document.querySelectorAll('button')]
@@ -3695,7 +3697,7 @@ function currentModelProbeExpression(requiredValues = [], { clickSelected = fals
       };
     };
     const modelish = (label) => /gemini|claude|opus|sonnet|flash|gpt|oss|mimo|third[- ]?party|第三方|model|模型|自定义/i.test(label);
-    const composer = document.querySelector('[data-codex-composer].ProseMirror') || document.querySelector('.ProseMirror');
+    const composer = ${VISIBLE_COMPOSER_EXPRESSION};
     const composerRect = composer?.getBoundingClientRect();
     const inspectedCandidates = Array.from(document.querySelectorAll('button,[role="button"],[role="menu"],[aria-haspopup]'))
       .filter(visible)
@@ -3877,7 +3879,7 @@ function atomicModelSelectionExpression(requiredValues = []) {
     };
     const labelFor = (element) => String(element.getAttribute('aria-label') || element.getAttribute('title') || element.textContent || '').trim();
     const delay = (ms) => new Promise((resolveDelay) => setTimeout(resolveDelay, ms));
-    const composer = document.querySelector('[data-codex-composer].ProseMirror') || document.querySelector('.ProseMirror');
+    const composer = ${VISIBLE_COMPOSER_EXPRESSION};
     const composerRect = composer?.getBoundingClientRect();
     const selector = Array.from(document.querySelectorAll('button,[role="button"]'))
       .filter(visible)
@@ -4380,7 +4382,7 @@ async function refillComposerPrompt(ws, prompt) {
   await closeOpenModelMenusAndOverlays(ws, { timeoutMs: 4_000 });
   await ws.send("Runtime.evaluate", {
     expression: `(() => {
-      const composer = document.querySelector('[data-codex-composer].ProseMirror') || document.querySelector('.ProseMirror');
+      const composer = ${VISIBLE_COMPOSER_EXPRESSION};
       if (!composer) return null;
       composer.focus();
       document.execCommand('selectAll');
@@ -4924,7 +4926,7 @@ async function sendSingleSubmitPromptWithPhysicalMouse(ws) {
   await closeOpenModelMenusAndOverlays(ws, { timeoutMs: 4_000 });
   const cleared = await ws.send("Runtime.evaluate", {
     expression: `(() => {
-      const composer = document.querySelector('[data-codex-composer].ProseMirror') || document.querySelector('.ProseMirror');
+      const composer = ${VISIBLE_COMPOSER_EXPRESSION};
       if (!composer) return { ok: false };
       composer.focus();
       document.execCommand('selectAll');
@@ -5459,7 +5461,7 @@ async function submitDesktopPromptAndWait(ws, prompt, expectedMarker, waitMs, op
   assistantMarkerHistoryCount = assistantMarkerHistoryBaselineCount;
   const clear = await ws.send("Runtime.evaluate", {
     expression: `(() => {
-      const composer = document.querySelector('.ProseMirror');
+      const composer = ${VISIBLE_COMPOSER_EXPRESSION};
       if (!composer) return null;
       const rect = composer.getBoundingClientRect();
       composer.focus();
@@ -5478,7 +5480,7 @@ async function submitDesktopPromptAndWait(ws, prompt, expectedMarker, waitMs, op
   await ws.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: "left", clickCount: 1 });
   await ws.send("Runtime.evaluate", {
     expression: `(() => {
-      const composer = document.querySelector('.ProseMirror');
+      const composer = ${VISIBLE_COMPOSER_EXPRESSION};
       if (!composer) return null;
       composer.focus();
       document.execCommand('selectAll');
@@ -5586,7 +5588,7 @@ async function submitDesktopPromptAndWait(ws, prompt, expectedMarker, waitMs, op
           ${visibleMainPaneTextExpression}
           const text = document.body.innerText;
           const mainText = visibleMainPaneText();
-          const composer = document.querySelector('.ProseMirror');
+          const composer = ${VISIBLE_COMPOSER_EXPRESSION};
           return { text, mainText, composer: composer?.innerText || '' };
         })()`,
         returnByValue: true,
@@ -7194,7 +7196,7 @@ async function main() {
     requestMarkerEntryIdsBefore = responseHistoryMarkerEntryIds(marker);
     const clear = await ws.send("Runtime.evaluate", {
       expression: `(() => {
-        const composer = document.querySelector('.ProseMirror');
+        const composer = ${VISIBLE_COMPOSER_EXPRESSION};
         if (!composer) return null;
         const rect = composer.getBoundingClientRect();
         composer.focus();
@@ -7213,7 +7215,7 @@ async function main() {
     await ws.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: "left", clickCount: 1 });
     await ws.send("Runtime.evaluate", {
       expression: `(() => {
-        const composer = document.querySelector('.ProseMirror');
+        const composer = ${VISIBLE_COMPOSER_EXPRESSION};
         if (!composer) return null;
         composer.focus();
         document.execCommand('selectAll');
@@ -7370,7 +7372,7 @@ async function main() {
           ${visibleMainPaneTextExpression}
           const text = document.body.innerText;
           const mainText = visibleMainPaneText();
-          const composer = document.querySelector('.ProseMirror');
+          const composer = ${VISIBLE_COMPOSER_EXPRESSION};
           return { text, mainText, composer: composer?.innerText || '' };
         })()`,
         returnByValue: true,
@@ -7841,7 +7843,7 @@ async function main() {
           staleComposerRecovery,
         };
         await ws.send("Runtime.evaluate", {
-          expression: "document.querySelector('.ProseMirror')?.focus()",
+          expression: `${VISIBLE_COMPOSER_EXPRESSION}?.focus()`,
           returnByValue: true,
           awaitPromise: true,
         });
