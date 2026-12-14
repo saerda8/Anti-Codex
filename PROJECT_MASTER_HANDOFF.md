@@ -1,6 +1,6 @@
 # Anti-Codex 项目全量总结与迁移接手总文档 (PROJECT_MASTER_HANDOFF)
 
-> **更新时间**：2026-12-12（北京时间）
+> **更新时间**：2026-12-14（北京时间）
 > **文档用途**：本文档汇总了 Anti-Codex 项目的完整背景、聊天记录演进、三层架构设计、目录与文档地图、当前版本与运行进度、Git 提交记录与远端地址、**路径搬迁（改项目地址）完整步骤**，以及供其他 AI 工具或新会话零门槛接手的操作手册。
 
 ---
@@ -67,16 +67,16 @@
 
 ---
 
-## 三、当前项目进度与运行态基线（2026-12-12）
+## 三、当前项目进度与运行态基线（2026-12-14）
 
 | 维度 | 当前状态 | 详细数据 / 证据 |
 |---|---|---|
-| **官方源版本** | `26.1209.2770.0` | `C:\Program Files\WindowsApps\OpenAI.Codex_26.1209.2770.0_x64__2p2nqsd0c76g0\app`，使用独立 app/webview 两个资源包 |
-| **活动 Anti-Codex 宿主** | `26.1209.2770.0`（rev 7） | 内置 `codex-cli 0.177.1`。23 处适配、双包完整性和重复应用验证通过 |
-| **回滚点宿主** | `26.1209.2433.0`（rev 7） | `%LOCALAPPDATA%\Anti-Codex\rollback-host`，受管更新时已通过 `rollback-anticodex.ps1 -ValidateOnly` 校验 |
+| **官方源版本** | `26.1209.5187.0` | `C:\Program Files\WindowsApps\OpenAI.Codex_26.1209.5187.0_x64__2p2nqsd0c76g0\app`，使用独立 app/webview 两个资源包 |
+| **活动 Anti-Codex 宿主** | `26.1209.5187.0`（rev 7） | 内置 `codex-cli 0.177.4`。23 处适配、双包完整性和重复应用验证通过 |
+| **回滚点宿主** | `26.1209.2770.0`（rev 7） | `%LOCALAPPDATA%\Anti-Codex\rollback-host`，已通过 `rollback-anticodex.ps1 -ValidateOnly` 校验 |
 | **CodexPlusPlus 组件** | `2.6.7` | `%LOCALAPPDATA%\Anti-Codex\components\codexplusplus\codex-plus-plus.exe`（SHA256: `44f16e16...`） |
-| **Runtime** | 本轮源码已同步 | 135 个文件校验，Fixed Route `ready`；托盘已按实际窗口进程验证为可见、可命中、粉色图标 |
-| **单元测试与总检** | 本地检查通过，模型回复待验收 | 1,358 项回归分批通过，安装总检 11 项和同步就绪通过。实测设置页显示 21 栏，旧离线工具未识别新版设置注册表。Antigravity 账号检查未通过，尚未验证本版模型回复。 |
+| **Runtime** | 135 个文件校验通过 | 恢复本机手动启动任务的程序路径后，冷启动通过。验收时只有一个主窗口，粉色托盘图标可见、可点击，所属进程与主窗口一致。 |
+| **单元测试与总检** | 全量回归 1,358/1,358，安装总检 11/11 | 同步就绪检查通过，主程序及命令行指纹均匹配。设置页实测显示 21 栏。官方 Hydrogen 和 Neon 的普通与流式回复均通过。独立 Antigravity Desktop 的账号检查返回未就绪或未登录。 |
 | **残留清理与日志轮换（2026-11-24 21:00）** | 已修 | 用户决定开始菜单根目录快捷方式维持现状。独立日志排查（近 3 天）：除已知标题 400 外 0 个错误，无代码缺陷。修复 `2d6f4cee`：①宿主通知模块每次启动都会在 `HKCU\Software\Classes\CLSID` 新注册一个随机 GUID 的 “Anti-Codex Notification Activator”，从不删除（已累计 167 个）；`repair-anticodex-shortcuts.ps1` 新增清理，运行中只保留根目录快捷方式记录的当前激活器，识别不到时一律不删；②`manager-bridge.log` 只追加不轮换（39MB），`start-anticodex-fixed-route.mjs` 启动时超过 8MB 就轮换为 `.1`，只保留一份旧的。本机一次性清理（不入仓库）：`component-sources` 里中断残留的构建目录、旧迁移目录和 2.6.7 之前的候选版本共 17.8GB 移入回收站（保留 2.6.7 候选、当前组件和回滚组件）；`reports` 里 30 天前的 30850 个文件打包为 `archive-before-20261025.zip`（150MB，条目数核对一致后删原件）；`conversation-backups` 只保留最近 10 份测试清理备份，其余 49 份（844MB）移入回收站；167 个旧激活器注册项已删除（导出备份在 `conversation-backups\shortcut-root-20261124\`）。验证：全量测试 1348/1348；同步激活 134 个文件；日志轮换生效；实窗 3 轮 4 次工具调用 0 错误；安装态总检与同步就绪检查 0 失败；回滚校验通过；模型配置恢复为 Argon High |
 | **开始菜单通知快捷方式复查更正（2026-11-24 19:05）** | 未根治，受管修复兜底 | 复查推翻了上一行的结论。实测：Anti-Codex 主进程**每次启动后第一次发 Windows 通知**时，内置 Owl 通知模块（`chrome.dll` 的 `toast_activator_win.cc`）都会：①在 `HKCU\Software\Classes\CLSID` 新注册一个随机 GUID 的 “Anti-Codex Notification Activator”（已累计 166 个，每次重启 +1，是上游行为）；②在开始菜单根目录写入 `Anti-Codex.lnk`，目标直连 `Anti-Codex.exe`，带 AUMID `AC` 和这次的激活器 CLSID。受管快捷方式带不带 AUMID、带不带同一 CLSID、根目录是否预先放了指向受管启动器的同名快捷方式，都会被覆盖；同一进程第二次通知不再写，删掉后同一进程也不再补。之前“两次实测没出现”是因为那两次测试前主进程已经发过通知，属于误判。现状：`3925f85c` 的 AUMID 无害且保留；根目录快捷方式由 `repair-anticodex-shortcuts.ps1` 当残留清除（同步/修复时运行），同步就绪检查 0 失败；进程运行期间它会存在，点它也能打开 Anti-Codex，只是跳过受管启动流程。真正根治需要改宿主 `chrome.dll` 的通知注册逻辑或禁用快捷方式写入，风险高，暂不做 |
 | **开始菜单通知快捷方式根治（2026-11-24）** | **未根治，见下一行更正** | 根因：复制版宿主用 AppUserModelID `AC`，而受管开始菜单快捷方式没有这个 ID；Windows 每次显示 Anti-Codex 完成通知时，就在开始菜单根目录另建一个直连 `Anti-Codex.exe`、绕过受管启动器的快捷方式（Shell-Core 事件 28117）。修复（`3925f85c`）：新增 `scripts/anticodex-shortcut-appid.ps1` 读写快捷方式的 AUMID；`repair-anticodex-shortcuts.ps1` 给 `开始菜单\Anti-Codex\Anti-Codex.lnk` 写入 `AC` 并把 AUMID 纳入一致性检查；`test-anticodex-sync-readiness.ps1` 新增 AUMID 检查；同步/安装文件清单加入新脚本；补回归测试。验证：全量测试 1347/1347；运行态同步 134 个文件；删除正规入口后修复功能能重建并自动带 AUMID；两轮实窗 Hydrogen High（共 7 次工具调用、0 错误）后根目录快捷方式都不再出现；同步就绪检查与安装态总检均 0 失败。注意：`-NoRestart` 同步在 Anti-Codex 运行中只会暂存（`staged_deferred_running`），需不带 `-NoRestart` 运行才会激活并自动重启 |
