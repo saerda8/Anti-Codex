@@ -796,6 +796,12 @@ test("activation failure restores the exact old active directory", () => {
 });
 
 test("restart failure restores and relaunches the old runtime before returning failure", () => {
+  const stop = functionSource("Stop-AntiCodexRuntimeReleaseProcesses");
+  const scheduler = stop.indexOf('New-Object -ComObject "Schedule.Service"');
+  if (scheduler >= 0) {
+    assert.match(stop.slice(0, scheduler), /if \(Test-AntiCodexRuntimeSyncNoProcessFixture\) \{ return 0 \}/,
+      "The isolated restart test must skip the live Windows launcher before opening Task Scheduler");
+  }
   const fixture = createFixture();
   const launchLog = join(fixture.installRoot, "launch-attempts.jsonl");
   const activeBefore = snapshotTree(fixture.activeRuntime);

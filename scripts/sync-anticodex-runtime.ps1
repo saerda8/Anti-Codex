@@ -1333,6 +1333,7 @@ function Stop-AntiCodexFixedRouteSupervisor {
 }
 
 function Stop-AntiCodexRuntimeReleaseProcesses {
+    if (Test-AntiCodexRuntimeSyncNoProcessFixture) { return 0 }
     $stopped = 0
     $service = $null
     try {
