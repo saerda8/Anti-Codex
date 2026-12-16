@@ -137,8 +137,18 @@ function patchBootstrapAppName(text) {
   const m = re.exec(text);
   if (!m) throw new Error("Electron app.setName bootstrap pattern not found");
   const replacement = `${m[1]}.app.name=\`Anti-Codex\``;
-  if (replacement.length > m[0].length) throw new Error("Electron app.name replacement longer than match");
-  let next = text.slice(0, m.index) + replacement + " ".repeat(m[0].length - replacement.length) + text.slice(m.index + m[0].length);
+  let suffix = text.slice(m.index + m[0].length);
+  const extra = replacement.length - m[0].length;
+  if (extra > 0) {
+    suffix = patchBootstrapAppUserModelId(suffix);
+    const modelId = /([\w$]+)\.app\.setAppUserModelId\(`AC`\)( *)/.exec(suffix);
+    if (!modelId || modelId[1] !== m[1] || modelId[2].length < extra) {
+      throw new Error("Insufficient AppUserModelID padding for Electron app.name");
+    }
+    const end = modelId.index + modelId[0].length;
+    suffix = suffix.slice(0, end - extra) + suffix.slice(end);
+  }
+  let next = text.slice(0, m.index) + replacement.padEnd(m[0].length) + suffix;
   const updater = /enableUpdater:j\.shouldIncludeUpdater\([\w$]+,process\.platform,process\.env\)/;
   const updaterMatch = updater.exec(next);
   if (updaterMatch) {

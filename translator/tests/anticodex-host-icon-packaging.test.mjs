@@ -76,6 +76,30 @@ test("the real Node route applies the isolated icon after every client launch", 
   assert.match(windowIconScript, /TargetProcessId/);
 });
 
+test("brands the short 26.1212 app name without growing the bootstrap or changing Windows-only behavior", () => {
+  const functions = brandPatcher.match(/function patchBootstrapAppUserModelId[\s\S]*?(?=function patchMainSession)/)[0];
+  const patch = new Function(functions + ";return patchBootstrapAppName;")();
+  const source = 'electron.app.setName(H.V(ep)),electron.app.setPath("userData",data),"win32"===process.platform&&(electron.app.setAppUserModelId(h.m(ep)));';
+  const patched = patch(source);
+  assert.equal(Buffer.byteLength(patched), Buffer.byteLength(source));
+  assert.equal(patch(patched), patched);
+  const run = new Function("electron", "process", "data", patched);
+  for (const platform of ["win32", "darwin"]) {
+    const calls = [];
+    const app = {
+      setPath(key, value) { calls.push([key, value]); },
+      setAppUserModelId(id) { calls.push(id); },
+    };
+    run({ app }, { platform }, "isolated");
+    assert.equal(app.name, "Anti-Codex");
+    const expected = [["userData", "isolated"]];
+    if (platform === "win32") expected.push("AC");
+    assert.deepEqual(calls, expected);
+  }
+  assert.throws(() => patch(source.replace("h.m(ep)", "id")), /longer than match|padding/);
+  assert.throws(() => patch(source.replace("electron.app.setAppUserModelId", "other.app.setAppUserModelId")), /padding/);
+});
+
 test("brands the 26.1209 window icon options while preserving native menu behavior", () => {
   const padded = brandPatcher.match(/function replacePadded[\s\S]*?(?=function replaceBetweenPadded)/)[0];
   const patcher = brandPatcher.match(/function patchBrowserWindowIcon[\s\S]*?(?=function patchLocalPluginCatalog)/)[0];
