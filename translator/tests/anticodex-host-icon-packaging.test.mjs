@@ -183,6 +183,39 @@ test("host patch revision is release-bound without changing the fixed-shell prof
   }
 });
 
+test("candidate and rollback validators recognize the 26.1212 primary-window focus handler", () => {
+  const tracker = 'trackPrimaryWindow(win){this.primaryWindows.add(win),this.refreshAppBadgeCount();let update=()=>{win.isFocused()&&(this.lastActivePrimaryWindow=win,this.primaryWindowLastActiveAtMs.set(win,Date.now())),this.emitPrimaryWindowChangeIfNeeded()};update(),win.on("focus",update),win.on("blur",()=>{this.primaryWindowLastActiveAtMs.set(win,Date.now())})}';
+  const examples = [
+    tracker,
+    tracker.replace("update(),", ""),
+    tracker.replace('"focus",update', '"focus",other'),
+    tracker.replace("win.isFocused()", "other.isFocused()"),
+    tracker.replace('win.on("blur"', 'other.on("blur"'),
+    tracker + tracker,
+  ];
+  for (const source of [candidateValidator, rollback]) {
+    const start = source.indexOf("$officialPrimaryWindowTrackerPattern =");
+    const end = source.indexOf("if ([regex]::Matches(", source.indexOf("official primary-window tracker.", start));
+    assert.ok(start >= 0 && end > start);
+    const script = `
+      $ExpectedHostPatchRevision = 7
+      foreach ($text in @(${examples.map(quotePowerShell).join(",")})) {
+        $asarText = $text
+        try {
+          ${source.slice(start, end)}
+          "accepted"
+        } catch {
+          "rejected"
+        }
+      }`;
+    const result = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
+      cwd: root, encoding: "utf8", timeout: 15_000, windowsHide: true,
+    });
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    assert.deepEqual(result.stdout.trim().split(/\r?\n/), ["accepted", "rejected", "rejected", "rejected", "rejected", "rejected"]);
+  }
+});
+
 test("candidate and rollback validators bind the Windows tray resource to an Anti-Codex-only GUID", () => {
   for (const source of [candidateValidator, rollback]) {
     assert.match(source, /e5768d8b-6936-4f45-b1ad-4c5fb414cb35/);

@@ -649,10 +649,14 @@ function Test-AntiCodexAsarPatches {
     $officialPrimaryWindowTrackerPattern = 'trackPrimaryWindow\(([\w$]+)\)\{this\.primaryWindows\.add\(\1\),\1\.isFocused\(\)\?\(this\.lastActivePrimaryWindow=\1,this\.primaryWindowLastActiveAtMs\.set\(\1,Date\.now\(\)\)\):this\.lastActivePrimaryWindow\?\?=\1,this\.emitPrimaryWindowChangeIfNeeded\(\),\1\.on\(`focus`,\(\)=>\{this\.lastActivePrimaryWindow=\1,this\.primaryWindowLastActiveAtMs\.set\(\1,Date\.now\(\)\),this\.emitPrimaryWindowChangeIfNeeded\(\)\}\),\1\.on\(`blur`,\(\)=>\{this\.primaryWindowLastActiveAtMs\.set\(\1,Date\.now\(\)\)\}\)\}'
     $officialPrimaryWindowTrackerWithBadgePattern = $officialPrimaryWindowTrackerPattern.Replace('\1\.isFocused', '(?:this\.refreshAppBadgeCount\(\),)?\1\.isFocused')
     $officialPrimaryWindowTrackerModernPattern = 'trackPrimaryWindow\(([\w$]+)\)\{this\.primaryWindows\.add\(\1\),this\.refreshAppBadgeCount\(\),\1\.isFocused\(\)\?\(this\.lastActivePrimaryWindow=\1,this\.primaryWindowLastActiveAtMs\.set\(\1,Date\.now\(\)\)\):null==this\.lastActivePrimaryWindow&&\(this\.lastActivePrimaryWindow=\1\),this\.emitPrimaryWindowChangeIfNeeded\(\),\1\.on\((?:`focus`|"focus"),\(\)=>\{this\.lastActivePrimaryWindow=\1,this\.primaryWindowLastActiveAtMs\.set\(\1,Date\.now\(\)\),this\.emitPrimaryWindowChangeIfNeeded\(\)\}\),\1\.on\((?:`blur`|"blur"),\(\)=>\{this\.primaryWindowLastActiveAtMs\.set\(\1,Date\.now\(\)\)\}\)\}'
+    $officialPrimaryWindowFocusHandlerPattern = 'trackPrimaryWindow\(([\w$]+)\)\{this\.primaryWindows\.add\(\1\),this\.refreshAppBadgeCount\(\);' +
+        'let ([\w$]+)=\(\)=>\{\1\.isFocused\(\)&&\(this\.lastActivePrimaryWindow=\1,this\.primaryWindowLastActiveAtMs\.set\(\1,Date\.now\(\)\)\),this\.emitPrimaryWindowChangeIfNeeded\(\)\};' +
+        '\2\(\),\1\.on\("focus",\2\),\1\.on\("blur",\(\)=>\{this\.primaryWindowLastActiveAtMs\.set\(\1,Date\.now\(\)\)\}\)\}'
     if ($ExpectedHostPatchRevision -eq 7 -and
         [regex]::Matches($text, $officialPrimaryWindowTrackerPattern).Count -ne 1 -and
         [regex]::Matches($text, $officialPrimaryWindowTrackerWithBadgePattern).Count -ne 1 -and
-        [regex]::Matches($text, $officialPrimaryWindowTrackerModernPattern).Count -ne 1) {
+        [regex]::Matches($text, $officialPrimaryWindowTrackerModernPattern).Count -ne 1 -and
+        [regex]::Matches($text, $officialPrimaryWindowFocusHandlerPattern).Count -ne 1) {
         throw "Anti-Codex current host does not preserve the official primary-window tracker."
     }
     if ([regex]::Matches($text, $primaryDeferredRestoreRepaintPattern).Count -ne $ExpectedPrimaryWindowDeferredRestoreRepaintCount) {
