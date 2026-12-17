@@ -8,7 +8,7 @@ export function patchCompiledProfileDropdownSettings(text) {
   if (componentMatch?.groups) {
     const { name, props, label, jsx, message, menu, asset } = componentMatch.groups;
     // Render without the memo cache: the label is static and the two items are cheap.
-    const replacement = `function ${name}(${props}){let ${label}=(0,${jsx}.jsx)(${message},{id:"codex.profileDropdown.settingsPage",defaultMessage:"Settings"});return[(0,${jsx}.jsx)(${menu},{leftIconAsset:${asset},...${props},children:${label}},1),(0,${jsx}.jsx)(${menu},{onClick:__ANTICODEX_OPEN_MANAGER__,children:"\\u7ba1\\u7406"},"anticodex-manager")]}`;
+    const replacement = `function ${name}(${props}){let ${label}=(0,${jsx}.jsx)(${message},{id:"codex.profileDropdown.settingsPage",defaultMessage:"Settings"});return[(0,${jsx}.jsx)(${menu},{leftIconAsset:${asset},...${props},children:${label}},1),(0,${jsx}.jsx)(${menu},{onClick:()=>window.__ANTICODEX_OPEN_MANAGER__?.(),children:"\\u7ba1\\u7406"},"anticodex-manager")]}`;
     if (replacement.length > componentMatch[0].length) {
       throw new Error(`Profile dropdown Codex 26.1117 replacement grew: ${replacement.length} > ${componentMatch[0].length}`);
     }

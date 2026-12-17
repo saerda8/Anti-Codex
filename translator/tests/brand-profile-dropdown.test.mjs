@@ -97,7 +97,8 @@ test("Codex 26.1117 settings component keeps Settings and adds the Manager entry
   const _ = { A: "Message" };
   const e5 = { T: "gear" };
   let managerOpened = 0;
-  const at = new Function("n", "D", "_", "e5", "l", "__ANTICODEX_OPEN_MANAGER__", `${patched}; return at;`)(n, D, _, e5, { c: () => [] }, () => { managerOpened += 1; });
+  const window = {};
+  const at = new Function("n", "D", "_", "e5", "l", "window", `${patched}; return at;`)(n, D, _, e5, { c: () => [] }, window);
   const items = at({ onClick: () => rendered.push("settings"), keyboardShortcut: "Ctrl+," });
   assert.equal(items.length, 2);
   assert.equal(items[0].props.leftIconAsset, "gear");
@@ -106,6 +107,8 @@ test("Codex 26.1117 settings component keeps Settings and adds the Manager entry
   assert.deepEqual(rendered, ["settings"]);
   assert.equal(items[1].key, "anticodex-manager");
   assert.equal(items[1].props.children, "\u7ba1\u7406");
+  assert.doesNotThrow(() => items[1].props.onClick());
+  window.__ANTICODEX_OPEN_MANAGER__ = () => { managerOpened += 1; };
   items[1].props.onClick();
   assert.equal(managerOpened, 1);
 });
