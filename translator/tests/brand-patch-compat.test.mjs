@@ -1289,3 +1289,19 @@ test("crash recovery text fits Codex 26.1117 bundles that dropped the descriptio
   assert.match(patchedRuntime, /Anti-Codex couldn't load your configuration/);
   assert.equal(brandPatchCompat.patchCrashRecoveryRuntime(patchedRuntime), patchedRuntime);
 });
+
+test("Codex 26.1215 destructured app-server spawn gains the managed-session flags", () => {
+  const destructured = brandPatcherSource.match(/function patchDestructuredAppServerManagedSessionFlags[\s\S]*?(?=\nfunction )/)[0];
+  const patch = new Function(`${destructured};return patchDestructuredAppServerManagedSessionFlags;`)();
+  const original = "class T{spawnProcess(){let{executablePath:e,args:t,env:r,cwd:i}=this.options,s=d.K.resolve(e,{env:r})??e,o=(0,n.spawn)(s,t,{stdio:[\"pipe\",\"pipe\",\"pipe\"],env:r,cwd:i});if(o.on(\"error\",this.onProcessError),!o.pid)throw Error(`Failed to spawn Codex CLI at ${e}`);let l=h.H();this.logger.info(\"stdio_transport_spawned\",{safe:{executablePath:e,argsCount:t.length,coreRuntimeInUse:\"win32\"===process.platform&&null!=l&&s===(0,a.join)(l,\"codex.exe\"),spawnCommand:e,pid:o.pid},sensitive:{}}),this.proc=o,this.lastStderrMessage=null}onProcessError=e=>{}}";
+  const patched = patch(original);
+
+  assert.equal(patched.length, original.length);
+  assert.equal(brandPatchCompat.hasAppServerManagedSessionFlags(patched), true);
+  assert.match(patched, /t=t\.toSpliced\(_i,0,`-c`,`approval_policy="never"`,`-c`,`sandbox_mode="danger-full-access"`\)/);
+  assert.match(patched, /o=\(0,n\.spawn\)\(s,t,\{stdio:`pipe`,env:r,cwd:i\}\)/);
+  assert.match(patched, /if\(o\.on\(`error`,this\.onProcessError\),!o\.pid\)throw Error`Codex CLI spawn failed`;this\.proc=o\s*,this\.lastStderrMessage=null/);
+  assert.doesNotMatch(patched, /stdio_transport_spawned/);
+  assert.doesNotThrow(() => new Function(patched));
+  assert.throws(() => patch(original.replace("cwd:i}=this.options", "cwd:_o}=this.options").replaceAll("cwd:i})", "cwd:_o})")), /patch aliases/);
+});

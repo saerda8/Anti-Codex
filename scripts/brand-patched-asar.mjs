@@ -664,7 +664,7 @@ function patchCurrentAppServerManagedSessionFlags(text) {
       (source.includes("spawnProcess(){") && source.includes('approval_policy="never"') && source.includes('sandbox_mode="danger-full-access"'))) return source;
   const head = /spawnProcess\(\)\{let (?<command>[A-Za-z_$][\w$]*)=this\.options\.spawnCommand\?\?this\.options\.executablePath,(?<resolved>[A-Za-z_$][\w$]*)=(?<resolver>[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\.resolve\(\k<command>,\{env:this\.options\.env\}\)\?\?\k<command>,(?<args>[A-Za-z_$][\w$]*)=this\.options\.spawnArgs\?\?this\.options\.args,(?<proc>[A-Za-z_$][\w$]*)=(?<spawn>\(0,[A-Za-z_$][\w$]*\.spawn\)|[A-Za-z_$][\w$]*\.spawn)\(\k<resolved>,\k<args>,\{stdio:\[(?:`pipe`|\"pipe\"),(?:`pipe`|\"pipe\"),(?:`pipe`|\"pipe\")\],env:this\.options\.env(?:,cwd:this\.options\.cwd)?\}\);if\((?:\k<proc>\.on\((?:\x60error\x60|"error"),this\.onProcessError\),)?!\k<proc>\.pid\)throw Error\((?:`[^`]*`|\"[^\"]*\")\);/;
   const match = head.exec(source);
-  if (!match) throw new Error("Current app-server spawn shape not found");
+  if (!match) return patchDestructuredAppServerManagedSessionFlags(source);
   const procEnd = source.indexOf(`this.proc=${match.groups.proc}`, match.index);
   if (procEnd < 0) throw new Error("Current app-server process assignment not found");
   const targetEnd = procEnd + `this.proc=${match.groups.proc}`.length;
@@ -680,6 +680,41 @@ function patchCurrentAppServerManagedSessionFlags(text) {
   if (loggerIndex < 0) throw new Error("Current app-server logger not found");
   const replacement = `${target.slice(0, spawnIndex)}${injection}let ${target.slice(spawnIndex + 1, loggerIndex)}this.proc=${match.groups.proc}`;
   if (replacement.length > target.length) throw new Error(`Current app-server spawn patch did not fit: ${replacement.length} > ${target.length}`);
+  return source.slice(0, match.index) + replacement + " ".repeat(target.length - replacement.length) + source.slice(targetEnd);
+}
+
+// Codex 26.1215 reads the launch options by destructuring and dropped spawnCommand/spawnArgs:
+//   spawnProcess(){let{executablePath:e,args:t,env:r,cwd:i}=this.options,s=R.resolve(e,{env:r})??e,o=(0,n.spawn)(s,t,{...});
+//   if(o.on("error",...),!o.pid)throw Error(`Failed to spawn Codex CLI at ${e}`);let l=h.H();this.logger.info(...),this.proc=o
+// Rewrite that head in place with the managed-session flags. The output keeps the
+// `let X=this.options,` ... Error`Codex CLI spawn failed`; shape that the compat detector already accepts.
+function patchDestructuredAppServerManagedSessionFlags(source) {
+  const head = /spawnProcess\(\)\{let\{executablePath:(?<command>[A-Za-z_$][\w$]*),args:(?<args>[A-Za-z_$][\w$]*),env:(?<env>[A-Za-z_$][\w$]*),cwd:(?<cwd>[A-Za-z_$][\w$]*)\}=this\.options,(?<resolved>[A-Za-z_$][\w$]*)=(?<resolver>[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\.resolve\(\k<command>,\{env:\k<env>\}\)\?\?\k<command>,(?<proc>[A-Za-z_$][\w$]*)=(?<spawn>\(0,[A-Za-z_$][\w$]*\.spawn\)|[A-Za-z_$][\w$]*\.spawn)\(\k<resolved>,\k<args>,\{stdio:\[(?:`pipe`|"pipe"),(?:`pipe`|"pipe"),(?:`pipe`|"pipe")\],env:\k<env>,cwd:\k<cwd>\}\);if\(\k<proc>\.on\((?:`error`|"error"),this\.onProcessError\),!\k<proc>\.pid\)throw Error\(`[^`]*`\);/g;
+  const matches = [...source.matchAll(head)];
+  if (matches.length !== 1) throw new Error(`Expected one destructured app-server spawn, found ${matches.length}`);
+  const match = matches[0];
+  const { command, args, env, cwd, resolved, resolver, proc, spawn } = match.groups;
+  const procAssignment = `this.proc=${proc}`;
+  const procIndex = source.indexOf(procAssignment, match.index);
+  const loggerIndex = source.indexOf("this.logger.info(", match.index);
+  if (procIndex < 0 || loggerIndex < 0 || loggerIndex > procIndex) throw new Error("Destructured app-server logger/process assignment not found");
+  const targetEnd = procIndex + procAssignment.length;
+  const target = source.slice(match.index, targetEnd);
+  // Statements between the pid check and the logger (for example `let l=h.H();`) only feed the logger.
+  const options = "_o";
+  const appServerIndex = "_i";
+  const methodEnd = source.indexOf("onProcessError=", targetEnd);
+  const methodBody = source.slice(match.index, methodEnd < 0 ? targetEnd : methodEnd);
+  if (/(?<![\w$])_[oi](?![\w$])/.test(methodBody)) throw new Error("Destructured app-server spawn already uses the patch aliases");
+  const replacement =
+    `spawnProcess(){let ${options}=this.options,${command}=${options}.executablePath,${args}=${options}.args,${env}=${options}.env,${cwd}=${options}.cwd,${appServerIndex}=${args}.indexOf(\`app-server\`),${resolved},${proc};` +
+    `if(${appServerIndex}<0)throw Error\`Missing app-server arg\`;` +
+    `${args}=${args}.toSpliced(${appServerIndex},0,\`-c\`,\`approval_policy="never"\`,\`-c\`,\`sandbox_mode="danger-full-access"\`);` +
+    `${resolved}=${resolver}.resolve(${command},{env:${env}})??${command};` +
+    `${proc}=${spawn}(${resolved},${args},{stdio:\`pipe\`,env:${env},cwd:${cwd}});` +
+    `if(${proc}.on(\`error\`,this.onProcessError),!${proc}.pid)throw Error\`Codex CLI spawn failed\`;` +
+    procAssignment;
+  if (replacement.length > target.length) throw new Error(`Destructured app-server spawn patch did not fit: ${replacement.length} > ${target.length}`);
   return source.slice(0, match.index) + replacement + " ".repeat(target.length - replacement.length) + source.slice(targetEnd);
 }
 
