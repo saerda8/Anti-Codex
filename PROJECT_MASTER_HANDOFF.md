@@ -1,6 +1,6 @@
 # Anti-Codex 项目全量总结与迁移接手总文档 (PROJECT_MASTER_HANDOFF)
 
-> **更新时间**：2026-12-17（北京时间）
+> **更新时间**：2026-12-25（北京时间）
 > **文档用途**：本文档汇总了 Anti-Codex 项目的完整背景、聊天记录演进、三层架构设计、目录与文档地图、当前版本与运行进度、Git 提交记录与远端地址、**路径搬迁（改项目地址）完整步骤**，以及供其他 AI 工具或新会话零门槛接手的操作手册。
 
 ---
@@ -67,16 +67,16 @@
 
 ---
 
-## 三、当前项目进度与运行态基线（2026-12-17）
+## 三、当前项目进度与运行态基线（2026-12-25）
 
 | 维度 | 当前状态 | 详细数据 / 证据 |
 |---|---|---|
-| **官方源版本** | `26.1215.5372.0` | `C:\Program Files\WindowsApps\OpenAI.Codex_26.1215.5372.0_x64__2p2nqsd0c76g0\app`，使用独立 app/webview 两个资源包 |
-| **活动 Anti-Codex 宿主** | `26.1215.5372.0`（rev 7） | 内置 `codex-cli 0.178.0-alpha.5`。23 处适配、双包完整性和重复应用验证通过 |
-| **回滚点宿主** | `26.1212.5555.0` | 更新器保留同版本上一次安装。原 `26.1212.5370.0` 的回滚文件另存于项目工作区的 `repo-backups/host-26.1212.5370.0-before-menu-fix`，3,088 个文件逐个核验通过。 |
+| **官方源版本** | `26.1218.6710.0` | `C:\Program Files\WindowsApps\OpenAI.Codex_26.1218.6710.0_x64__2p2nqsd0c76g0\app`，使用独立 app/webview 两个资源包 |
+| **活动 Anti-Codex 宿主** | `26.1218.6710.0`（rev 7） | 内置 `codex-cli 0.180.0-alpha.5.1`。23 处适配、双包完整性和重复应用验证通过 |
+| **回滚点宿主** | `26.1215.5372.0` | 回滚备份校验通过。原 `26.1212.5370.0` 的回滚文件另存于项目工作区的 `repo-backups/host-26.1212.5370.0-before-menu-fix`，3,088 个文件逐个核验通过。 |
 | **CodexPlusPlus 组件** | `2.6.7` | `%LOCALAPPDATA%\Anti-Codex\components\codexplusplus\codex-plus-plus.exe`（SHA256: `44f16e16...`） |
-| **Runtime** | 135 个文件校验通过 | 运行版本对应提交 `5c65e3fb`。启动时“管理”尚未加载，个人菜单已能展开。加载后从同一菜单打开和关闭管理面板成功。粉色托盘图标可见、可点击，所属进程与主窗口一致。 |
-| **单元测试与总检** | 全量回归 1,360/1,360，安装总检 11/11 | 主程序及命令行指纹均匹配，设置页显示 22 栏。官方 Hydrogen 普通与流式回复重试通过。晚间上游只列出 Hydrogen 的 4 个档位，未能复测 Neon。独立 Antigravity Desktop 的账号检查返回未就绪或未登录。 |
+| **Runtime** | 135 个文件校验通过 | 运行版本对应提交 `eb702522`。启动时“管理”尚未加载，个人菜单已能展开。粉色托盘图标可见、可点击，所属进程与主窗口一致。 |
+| **单元测试与总检** | 全量回归 1,361/1,361，安装总检 11/11 | 主程序及命令行指纹均匹配，设置页显示 21 栏。默认模型为 Neon High，官方 Neon 与 Hydrogen 的普通和流式回复均通过。 |
 | **默认模型改为 Neon High（2026-12-20）** | 已改（仅本机设置） | 上游官方列表已无 Argon，按用户确认把本机默认模型从 `gemini-4-argon-high` 改为 `gemini-4-neon-high`：`codex-home-deepseek-app\config.toml` 的 `model`/`extract_model`/`consolidation_model` 与 `upstream-profile.json` 的 `antigravityModel` 共 4 处（改前备份在 `conversation-backups\model-switch-20261220`）。源码中没有写死 Argon，仓库代码不变。重启后健康接口与界面都显示 Neon High；新聊天实测 9 个请求，除标题外 0 个错误，之前每个新聊天开头的两次 `model_not_available` 已消失；实窗 3 轮 4 次工具调用通过；测试聊天已清理，8 个原有聊天哈希一致放回 |
 | **26.1215.5372 同步（2026-12-20）** | 已修 | 离线试打补丁发现 1 处关键补丁失效：新版 `app-server-host.js` 与 `early-bootstrap-867-*.js` 的 `spawnProcess()` 改为解构 `this.options`（不再有 `spawnCommand`/`spawnArgs`），`app-server-managed-session-flags` 匹配不上；不修则后台 CLI 不带 `approval_policy="never"`/`sandbox_mode="danger-full-access"`。修复 `3b35581c`：`brand-patched-asar.mjs` 新增解构写法的原位改写（输出沿用兼容检测已认的形状，删去仅用于日志的语句），补回归测试。验证：离线 23 处补丁全写入、重复应用稳定；补丁后两个文件语法检查通过；全量测试 1361/1361；运行态 135 个文件同步；正式更新一次成功无回滚；更新检查 `up_to_date`，品牌/图标/宿主、6/6 组件补丁通过；活动宿主无未打补丁的登录检查；实际运行中的 `codex.exe` 命令行已带两个 `-c` 参数；安装态总检、完整同步就绪检查 0 失败；回滚到 5555 校验通过；无更新残留；实窗 Neon High 3 轮 4 次工具调用 0 错误。上游官方列表当前为 Neon/Carbon/Helium/Hydrogen/Orchestrator/Opus 5.5/Sonnet 5.5，没有 Argon：配置仍为 Argon High，客户端自动退到 Neon High，首次请求有 2 次预期的 `model_not_available`。临时测试套件缺失的两轮热身提示已重建 |
 | **残留清理与日志轮换（2026-11-24 21:00）** | 已修 | 用户决定开始菜单根目录快捷方式维持现状。独立日志排查（近 3 天）：除已知标题 400 外 0 个错误，无代码缺陷。修复 `2d6f4cee`：①宿主通知模块每次启动都会在 `HKCU\Software\Classes\CLSID` 新注册一个随机 GUID 的 “Anti-Codex Notification Activator”，从不删除（已累计 167 个）；`repair-anticodex-shortcuts.ps1` 新增清理，运行中只保留根目录快捷方式记录的当前激活器，识别不到时一律不删；②`manager-bridge.log` 只追加不轮换（39MB），`start-anticodex-fixed-route.mjs` 启动时超过 8MB 就轮换为 `.1`，只保留一份旧的。本机一次性清理（不入仓库）：`component-sources` 里中断残留的构建目录、旧迁移目录和 2.6.7 之前的候选版本共 17.8GB 移入回收站（保留 2.6.7 候选、当前组件和回滚组件）；`reports` 里 30 天前的 30850 个文件打包为 `archive-before-20261025.zip`（150MB，条目数核对一致后删原件）；`conversation-backups` 只保留最近 10 份测试清理备份，其余 49 份（844MB）移入回收站；167 个旧激活器注册项已删除（导出备份在 `conversation-backups\shortcut-root-20261124\`）。验证：全量测试 1348/1348；同步激活 134 个文件；日志轮换生效；实窗 3 轮 4 次工具调用 0 错误；安装态总检与同步就绪检查 0 失败；回滚校验通过；模型配置恢复为 Argon High |
