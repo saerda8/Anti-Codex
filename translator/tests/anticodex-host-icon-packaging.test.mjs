@@ -183,10 +183,14 @@ test("host patch revision is release-bound without changing the fixed-shell prof
   }
 });
 
-test("candidate and rollback validators recognize the 26.1212 primary-window focus handler", () => {
+test("candidate and rollback validators recognize the 26.1212 and 26.1218 primary-window focus handlers", () => {
   const tracker = 'trackPrimaryWindow(win){this.primaryWindows.add(win),this.refreshAppBadgeCount();let update=()=>{win.isFocused()&&(this.lastActivePrimaryWindow=win,this.primaryWindowLastActiveAtMs.set(win,Date.now())),this.emitPrimaryWindowChangeIfNeeded()};update(),win.on("focus",update),win.on("blur",()=>{this.primaryWindowLastActiveAtMs.set(win,Date.now())})}';
+  const owlTracker = tracker.replace("{this.primaryWindows", '{"use owl ic1:1";this.primaryWindows');
   const examples = [
     tracker,
+    owlTracker,
+    owlTracker.replace('"use owl ic1:1";', "other();"),
+    owlTracker.replace('"focus",update', '"focus",other'),
     tracker.replace("update(),", ""),
     tracker.replace('"focus",update', '"focus",other'),
     tracker.replace("win.isFocused()", "other.isFocused()"),
@@ -212,7 +216,9 @@ test("candidate and rollback validators recognize the 26.1212 primary-window foc
       cwd: root, encoding: "utf8", timeout: 15_000, windowsHide: true,
     });
     assert.equal(result.status, 0, result.stderr || result.stdout);
-    assert.deepEqual(result.stdout.trim().split(/\r?\n/), ["accepted", "rejected", "rejected", "rejected", "rejected", "rejected"]);
+    assert.deepEqual(result.stdout.trim().split(/\r?\n/), [
+      "accepted", "accepted", ...examples.slice(2).map(() => "rejected"),
+    ]);
   }
 });
 
